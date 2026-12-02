@@ -14,7 +14,7 @@ $SourceDir = $PSScriptRoot
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'loaleo PC Tool'
-$AppVersion  = '4.0.1'
+$AppVersion  = '4.0.2'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName
@@ -136,26 +136,77 @@ function New-AppShortcut([string]$Path) {
 }
 
 function Remove-Later([string]$Folder, [string]$File) {
-    # Deletes after this window has closed (the setup still runs from that folder)
-    $cmd = 'timeout /t 3 /nobreak >nul'
-    if ($Folder) { $cmd += " & rd /s /q `"$Folder`"" }
-    if ($File)   { $cmd += " & del /f /q `"$File`"" }
-    Start-Process -FilePath "$env:WINDIR\System32\cmd.exe" -ArgumentList "/c $cmd" -WindowStyle Hidden
+    # Deletes once this setup (and the Install.cmd window around it) has closed -
+    # until then the folder is in use and only its content could be removed.
+    $ids = @($PID)
+    try {
+        # the Install.cmd window (cmd.exe) also holds the folder - wait for it too
+        $parentId = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop).ParentProcessId
+        $parentProc = Get-Process -Id $parentId -ErrorAction Stop
+        if ($parentProc.ProcessName -ieq 'cmd') { $ids += $parentId }
+    } catch { }
+    $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
+    $script = @"
+foreach (`$i in @($($ids -join ','))) { try { Wait-Process -Id `$i -Timeout 3600 -ErrorAction Stop } catch { } }
+`$paths = @($(& $q $Folder), $(& $q $File)) | Where-Object { `$_ }
+for (`$n = 0; `$n -lt 15; `$n++) {
+    Start-Sleep -Seconds 2
+    foreach (`$p in `$paths) { Remove-Item -LiteralPath `$p -Recurse -Force -ErrorAction SilentlyContinue }
+    if (-not (`$paths | Where-Object { Test-Path -LiteralPath `$_ })) { break }
+}
+"@
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    Start-Process -FilePath $PsExe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $enc" `
+        -WorkingDirectory $env:TEMP -WindowStyle Hidden
+}
+
+function Test-LoaleoZip([string]$Path) {
+    # a ZIP of this app: contains Install.cmd and src/Setup.ps1
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+        $z = [IO.Compression.ZipFile]::OpenRead($Path)
+        try {
+            $names = @($z.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
+            return [bool](($names -match '(^|/)Install\.cmd$') -and ($names -match '(^|/)src/Setup\.ps1$'))
+        } finally { $z.Dispose() }
+    } catch { return $false }
 }
 
 function Get-DownloadToDelete {
-    # The extracted folder (with Install.cmd) and the ZIP next to it. GitHub ZIPs extract
-    # to "name\name\..." - then the outer folder is the one to delete.
+    # The extracted folder (with Install.cmd) and the ZIP it came from.
     $root = Split-Path $SourceDir -Parent
     if (-not (Test-Path -LiteralPath (Join-Path $root 'Install.cmd'))) { return $null }
-    $parent = Split-Path $root -Parent
-    if ($parent -and (Split-Path $root -Leaf) -eq (Split-Path $parent -Leaf)) { $root = $parent }
-    # Never touch the install folder, a drive root or the user folder
+    # Never touch the install folder, a drive root or a user folder
     $blocked = @($InstallDir, $env:USERPROFILE, [Environment]::GetFolderPath('Desktop'),
-                 [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads'))
-    if ($root.Length -le 3 -or ($blocked | Where-Object { $_ -and $root.TrimEnd('\') -ieq $_.TrimEnd('\') })) { return $null }
-    $zip = Join-Path (Split-Path $root -Parent) ((Split-Path $root -Leaf) + '.zip')
-    return @{ Folder = $root; Zip = $(if (Test-Path -LiteralPath $zip) { $zip } else { '' }) }
+                 [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads')) |
+               Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
+    $isBlocked = { param($d) ($d.Length -le 3) -or ($blocked -contains $d.TrimEnd('\')) }
+    if (& $isBlocked $root) { return $null }
+    # "Extract all" puts GitHub's folder into another folder ("x\loaleo_pc_tool-4.0.1\...").
+    # Go up as long as the folder above holds nothing else.
+    for ($n = 0; $n -lt 2; $n++) {
+        $parent = Split-Path $root -Parent
+        if (-not $parent -or (& $isBlocked $parent)) { break }
+        $items = @(Get-ChildItem -LiteralPath $parent -Force -ErrorAction SilentlyContinue)
+        if ($items.Count -eq 1 -and $items[0].FullName.TrimEnd('\') -ieq $root.TrimEnd('\')) { $root = $parent } else { break }
+    }
+    # The ZIP: same name, or a renamed download ("... (1).zip") of this app - next to the folder or in Downloads
+    $leaf = Split-Path $root -Leaf
+    $plain = { param($s) ($s -replace '\s*\(\d+\)$', '').Trim() }
+    $dirs = @((Split-Path $root -Parent), (Join-Path $env:USERPROFILE 'Downloads')) | Select-Object -Unique
+    $zip = ''
+    foreach ($d in $dirs) {
+        $exact = Join-Path $d "$leaf.zip"
+        if (Test-Path -LiteralPath $exact) { $zip = $exact; break }
+    }
+    if (-not $zip) {
+        $all = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Filter '*.zip' -File -ErrorAction SilentlyContinue }) |
+               Where-Object { Test-LoaleoZip $_.FullName } | Sort-Object LastWriteTime -Descending
+        $match = @($all | Where-Object { (& $plain $_.BaseName) -ieq (& $plain $leaf) })
+        if ($match.Count -gt 0) { $zip = $match[0].FullName }
+        elseif ($all.Count -gt 0) { $zip = $all[0].FullName }
+    }
+    return @{ Folder = $root; Zip = $zip }
 }
 
 # ==============================================================================
@@ -235,7 +286,13 @@ if ($Update) {
     $updateMode   = @{ '1' = 'auto'; '2' = 'notify'; '3' = 'off' }[$m]
     $download     = Get-DownloadToDelete
     $deleteDownload = $false
-    if ($download) { $deleteDownload = Read-YesNo (T 'setup.ask.delete') }
+    if ($download) {
+        Write-Host ''
+        Write-Host "  $(T 'setup.delete.what')" -ForegroundColor Gray
+        Write-Host "    $($download.Folder)" -ForegroundColor DarkGray
+        if ($download.Zip) { Write-Host "    $($download.Zip)" -ForegroundColor DarkGray }
+        $deleteDownload = Read-YesNo (T 'setup.ask.delete')
+    }
     Write-Host ''
 }
 

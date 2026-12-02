@@ -19,8 +19,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("4.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("4.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.0.2.0")]
 
 namespace Loaleo
 {
@@ -29,7 +29,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "4.0.1";
+        public const string Version = "4.0.2";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
