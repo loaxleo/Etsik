@@ -154,7 +154,11 @@ function Set-BluetoothOn([bool]$On) {
 # ------------------------------------------------------------------------------
 function Invoke-Rules {
     $rules = Get-Rules
-    $names = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
+    # Connected networks - also without a number Windows may add ("eduroam 2" -> "eduroam")
+    $names = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | ForEach-Object {
+        [string]$_.Name
+        ([string]$_.Name -replace '\s+\d+$', '')
+    } | Select-Object -Unique)
     New-Item -ItemType Directory -Path $RuleStateDir -Force | Out-Null
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $applied = @(); $undone = @()

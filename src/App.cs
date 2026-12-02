@@ -19,8 +19,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("4.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.0.1.0")]
 
 namespace Loaleo
 {
@@ -29,7 +29,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "4.0";
+        public const string Version = "4.0.1";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -344,14 +344,17 @@ namespace Loaleo
             return n;
         }
 
-        // Wi-Fi networks this PC has been connected to at least once (Windows network history)
+        // Wi-Fi networks this PC knows: Windows network history + saved Wi-Fi profiles
         public static List<string> KnownNetworks()
         {
             var list = new List<string>();
+
+            // 1) network history (always the 64-bit registry view)
             try
             {
-                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(
-                    @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles"))
+                RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                using (RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                using (RegistryKey key = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles"))
                 {
                     if (key != null)
                     {
@@ -362,16 +365,52 @@ namespace Loaleo
                                 if (p == null) continue;
                                 object type = p.GetValue("NameType");
                                 string name = p.GetValue("ProfileName") as string;
-                                if (type is int && (int)type == 71 && !string.IsNullOrEmpty(name) && !list.Contains(name))
-                                    list.Add(name);
+                                if (type is int && (int)type == 71) Add(list, name);
                             }
                         }
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { App.Log("networks-registry", ex); }
+
+            // 2) saved Wi-Fi profiles ("netsh wlan show profiles", any Windows language)
+            try
+            {
+                var psi = new ProcessStartInfo("netsh.exe", "wlan show profiles");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.StandardOutputEncoding = Encoding.GetEncoding(
+                    System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+                using (Process proc = Process.Start(psi))
+                {
+                    string output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit(5000);
+                    bool inList = false;
+                    foreach (string raw in output.Split('\n'))
+                    {
+                        string line = raw.TrimEnd('\r');
+                        string t = line.Trim();
+                        if (t.Length > 2 && t.Trim('-').Length == 0) { inList = true; continue; }   // "-----" under a heading
+                        if (!inList) continue;
+                        int i = line.LastIndexOf(" : ", StringComparison.Ordinal);
+                        if (i > 0) Add(list, line.Substring(i + 3).Trim());
+                    }
+                }
+            }
+            catch (Exception ex) { App.Log("networks-netsh", ex); }
+
+            if (list.Count == 0) App.Log("networks", new Exception("no Wi-Fi networks found"));
             list.Sort(StringComparer.CurrentCultureIgnoreCase);
             return list;
+        }
+
+        static void Add(List<string> list, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            name = name.Trim();
+            foreach (string n in list) if (string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) return;
+            list.Add(name);
         }
     }
 
@@ -416,11 +455,13 @@ namespace Loaleo
         }
 
         // Checks at most once a day; returns the newer version or null
-        public static string CheckDaily()
+        public static string CheckDaily() { return Check(false); }
+
+        public static string Check(bool now)
         {
-            if (Mode == "off") return null;
+            if (Mode == "off" && !now) return null;
             string today = DateTime.Now.ToString("yyyy-MM-dd");
-            if (Settings.Get("updateChecked", "") == today)
+            if (!now && Settings.Get("updateChecked", "") == today)
             {
                 string known = Settings.Get("updateAvailable", "");
                 return IsNewer(known) ? known : null;
@@ -556,7 +597,7 @@ namespace Loaleo
         public string Title = "", Sub = null, RightText = null;
         public int Seg = -1;            // -1 none, 0 off, 1 on, 2 unknown
         public int Speaker = 0;         // 0 none, 1 sound on, 2 muted
-        public bool Centered = false, Filled = false, BoldTitle = false;
+        public bool Centered = false, Filled = false, BoldTitle = false, Plain = false;
         bool hover, down;
 
         public Row()
@@ -588,6 +629,11 @@ namespace Loaleo
             Graphics g = e.Graphics;
             Color bg = !Enabled ? p.Bg : down ? p.Pressed : hover ? p.Hover : Filled ? p.Raised : p.Bg;
             g.Clear(bg);
+            if (Plain)
+            {
+                TextRenderer.DrawText(g, Title, Theme.Small, ClientRectangle, hover ? p.Text : p.Muted, Theme.Center);
+                return;
+            }
             using (var pen = new Pen(Focused ? p.Focus : p.Line))
                 g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
 
@@ -878,7 +924,7 @@ namespace Loaleo
         readonly Panel body = new Panel();
         readonly Row quit = new Row();
         readonly Row message = new Row();
-        Row themeButton, focusRow;
+        Row themeButton, versionButton, focusRow;
         string view = "main";
         EventHandler messageClick = null;
         bool busy = false;
@@ -909,6 +955,11 @@ namespace Loaleo
             themeButton.Centered = true;
             themeButton.Click += delegate { ToggleTheme(); };
             header.Controls.Add(themeButton);
+            versionButton = new Row();
+            versionButton.Plain = true;
+            versionButton.Title = "v" + App.Version;
+            versionButton.Click += delegate { CheckForUpdateNow(); };
+            header.Controls.Add(versionButton);
             header.Resize += delegate { LayoutHeader(); };
 
             quit.Dock = DockStyle.Bottom;
@@ -987,16 +1038,15 @@ namespace Loaleo
             e.Graphics.Clear(p.Bg);
             int lineY = Theme.S(30);
             TextRenderer.DrawText(e.Graphics, App.Name, Theme.Title, new Rectangle(0, 0, header.Width, lineY - Theme.S(6)), p.Text, Theme.Left);
-            string v = "v" + App.Version;
-            TextRenderer.DrawText(e.Graphics, v, Theme.Small, new Rectangle(0, 0, header.Width, lineY - Theme.S(6)), p.Muted, Theme.Right);
             using (var pen = new Pen(p.Line)) e.Graphics.DrawLine(pen, 0, lineY, header.Width, lineY);
         }
 
         void LayoutHeader()
         {
-            int vw = TextRenderer.MeasureText("v" + App.Version, Theme.Small).Width;
+            int vw = TextRenderer.MeasureText(versionButton.Title, Theme.Small).Width + Theme.S(8);
             int bw = TextRenderer.MeasureText(themeButton.Title, Theme.Bold).Width + Theme.S(16);
-            themeButton.SetBounds(header.Width - vw - Theme.S(10) - bw, 0, bw, Theme.S(22));
+            versionButton.SetBounds(header.Width - vw, 0, vw, Theme.S(22));
+            themeButton.SetBounds(header.Width - vw - Theme.S(6) - bw, 0, bw, Theme.S(22));
         }
 
         void ApplyTheme()
@@ -1353,6 +1403,28 @@ namespace Loaleo
                     BeginInvoke((MethodInvoker)delegate
                     {
                         ShowMessage(L.F("msg.update", v), delegate { InstallUpdate(); });
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void CheckForUpdateNow()
+        {
+            ShowMessage(L.T("msg.update.checking"));
+            var t = new Thread(delegate()
+            {
+                string v = null;
+                bool failed = false;
+                try { v = Updater.Check(true); } catch (Exception ex) { App.Log("update-check", ex); failed = true; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (v != null) ShowMessage(L.F("msg.update", v), delegate { InstallUpdate(); });
+                        else ShowMessage(L.T(failed ? "msg.update.offline" : "msg.update.latest"));
                     });
                 }
                 catch { }
