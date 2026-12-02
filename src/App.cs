@@ -15,12 +15,13 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using System.Xml;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("4.0.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.0.2.0")]
+[assembly: System.Reflection.AssemblyVersion("4.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.1.0.0")]
 
 namespace Loaleo
 {
@@ -29,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "4.0.2";
+        public const string Version = "4.1";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -415,6 +416,179 @@ namespace Loaleo
     }
 
     // ==========================================================================
+    // Battery: charge from Windows, capacity + cycles + history from the battery report
+    // ==========================================================================
+    class BatteryPoint
+    {
+        public DateTime Date;
+        public double Full, Design;
+        public double Health { get { return Design > 0 ? Full / Design * 100 : 0; } }
+    }
+
+    static class Battery
+    {
+        public static double Full, Design;
+        public static int Cycles = -1;
+        public static List<BatteryPoint> History = new List<BatteryPoint>();
+        static bool loaded;
+        static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+        static string HistoryFile { get { return App.InState("battery-history.txt"); } }
+
+        public static bool Present
+        {
+            get
+            {
+                try { return (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0; }
+                catch { return false; }
+            }
+        }
+
+        // "84 % · lädt" / "84 % · am Netz" / "84 % · noch 3 h 20 min"
+        public static string ChargeText()
+        {
+            PowerStatus ps = SystemInformation.PowerStatus;
+            int pct = (int)Math.Round(ps.BatteryLifePercent * 100);
+            if (ps.PowerLineStatus == PowerLineStatus.Online)
+                return L.F((ps.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0 ? "bat.charging" : "bat.plugged", pct);
+            int sec = ps.BatteryLifeRemaining;
+            if (sec > 0) return L.F("bat.left", pct, L.F("bat.time", sec / 3600, sec % 3600 / 60));
+            return L.F("bat.pct", pct);
+        }
+
+        public static bool CheckedToday { get { return Settings.Get("batteryChecked", "") == DateTime.Now.ToString("yyyy-MM-dd"); } }
+
+        // last known values (instant, from our own file)
+        public static void Load()
+        {
+            if (loaded) return;
+            loaded = true;
+            var list = new List<BatteryPoint>();
+            try
+            {
+                if (File.Exists(HistoryFile))
+                {
+                    foreach (string line in File.ReadAllLines(HistoryFile))
+                    {
+                        string[] f = line.Split('\t');
+                        DateTime d; double full, design;
+                        if (f.Length >= 3 && DateTime.TryParseExact(f[0], "yyyy-MM-dd", Inv, System.Globalization.DateTimeStyles.None, out d) &&
+                            double.TryParse(f[1], System.Globalization.NumberStyles.Float, Inv, out full) &&
+                            double.TryParse(f[2], System.Globalization.NumberStyles.Float, Inv, out design) && full > 0 && design > 0)
+                        {
+                            var bp = new BatteryPoint(); bp.Date = d; bp.Full = full; bp.Design = design;
+                            list.Add(bp);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { App.Log("battery-load", ex); }
+            list.Sort(delegate(BatteryPoint a, BatteryPoint b) { return a.Date.CompareTo(b.Date); });
+            History = list;
+            if (list.Count > 0) { Full = list[list.Count - 1].Full; Design = list[list.Count - 1].Design; }
+            int c;
+            if (int.TryParse(Settings.Get("batteryCycles", ""), out c)) Cycles = c;
+        }
+
+        // reads the Windows battery report (takes a few seconds -> background thread)
+        public static bool Refresh()
+        {
+            string xml = App.InState("battery-report.xml");
+            try
+            {
+                Directory.CreateDirectory(App.StateDir);
+                if (!RunPowercfg("/batteryreport /xml /output \"" + xml + "\"") || !File.Exists(xml)) return false;
+                var doc = new XmlDocument();
+                doc.Load(xml);
+
+                double full = 0, design = 0; int cycles = -1;
+                XmlNode bat = doc.SelectSingleNode("//*[local-name()='Batteries']/*[local-name()='Battery']");
+                if (bat != null)
+                {
+                    full = Num(bat, "FullChargeCapacity");
+                    design = Num(bat, "DesignCapacity");
+                    double c = Num(bat, "CycleCount");
+                    if (c > 0) cycles = (int)c;
+                }
+
+                // merge: our file + report history + today, one point per day
+                Load();
+                var byDay = new SortedDictionary<string, BatteryPoint>();
+                foreach (BatteryPoint bp in History) byDay[bp.Date.ToString("yyyy-MM-dd")] = bp;
+                foreach (XmlNode n in doc.SelectNodes("//*[local-name()='HistoryEntry']"))
+                {
+                    double f = Num(n, "FullChargeCapacity"), d = Num(n, "DesignCapacity");
+                    string ds = Text(n, "LocalEndDate") ?? Text(n, "EndDate") ?? Text(n, "LocalStartDate") ?? Text(n, "StartDate");
+                    DateTime date;
+                    if (f <= 0 || d <= 0 || ds == null || !DateTime.TryParse(ds, Inv, System.Globalization.DateTimeStyles.None, out date)) continue;
+                    var bp = new BatteryPoint(); bp.Date = date.Date; bp.Full = f; bp.Design = d;
+                    byDay[bp.Date.ToString("yyyy-MM-dd")] = bp;
+                }
+                if (full > 0 && design > 0)
+                {
+                    var now = new BatteryPoint(); now.Date = DateTime.Now.Date; now.Full = full; now.Design = design;
+                    byDay[now.Date.ToString("yyyy-MM-dd")] = now;
+                }
+
+                var list = new List<BatteryPoint>(byDay.Values);
+                if (list.Count > 800) list.RemoveRange(0, list.Count - 800);
+                var lines = new List<string>();
+                foreach (BatteryPoint bp in list)
+                    lines.Add(bp.Date.ToString("yyyy-MM-dd") + "\t" + bp.Full.ToString(Inv) + "\t" + bp.Design.ToString(Inv));
+                File.WriteAllLines(HistoryFile, lines.ToArray());
+
+                History = list;
+                if (full > 0 && design > 0) { Full = full; Design = design; }
+                else if (list.Count > 0) { Full = list[list.Count - 1].Full; Design = list[list.Count - 1].Design; }
+                if (cycles > 0) { Cycles = cycles; Settings.Set("batteryCycles", cycles.ToString()); }
+                Settings.Set("batteryChecked", DateTime.Now.ToString("yyyy-MM-dd"));
+                return true;
+            }
+            catch (Exception ex) { App.Log("battery-report", ex); return false; }
+            finally { try { File.Delete(xml); } catch { } }
+        }
+
+        // full HTML report from Windows, opened in the browser
+        public static bool OpenReport()
+        {
+            string html = Path.Combine(Path.GetTempPath(), "loaleo-battery-report.html");
+            if (!RunPowercfg("/batteryreport /output \"" + html + "\"") || !File.Exists(html)) return false;
+            Process.Start(html);
+            return true;
+        }
+
+        static bool RunPowercfg(string args)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"), args);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
+                {
+                    if (!p.WaitForExit(60000)) { try { p.Kill(); } catch { } return false; }
+                    return p.ExitCode == 0;
+                }
+            }
+            catch (Exception ex) { App.Log("powercfg", ex); return false; }
+        }
+
+        // value as child element or attribute (the report uses both)
+        static string Text(XmlNode n, string name)
+        {
+            if (n.Attributes != null && n.Attributes[name] != null) return n.Attributes[name].Value;
+            foreach (XmlNode c in n.ChildNodes) if (c.LocalName == name) return c.InnerText;
+            return null;
+        }
+
+        static double Num(XmlNode n, string name)
+        {
+            string t = Text(n, name);
+            double v;
+            return t != null && double.TryParse(t.Trim(), System.Globalization.NumberStyles.Float, Inv, out v) ? v : 0;
+        }
+    }
+
+    // ==========================================================================
     // winget (Microsoft App Installer) - needed for silent app updates
     // ==========================================================================
     static class Winget
@@ -768,12 +942,24 @@ namespace Loaleo
     {
         public string LeftText = "", RightText = null;
         public bool Caption = false, Wrap = false, Muted = false;
+        readonly bool link;
+        bool hover;
 
-        public TextLine()
+        public TextLine() : this(false) { }
+
+        // link = clickable status line with details behind it
+        public TextLine(bool link)
         {
+            this.link = link;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Drag.Attach(this);
+            if (link)
+            {
+                Cursor = Cursors.Hand;
+                MouseEnter += delegate { hover = true; Invalidate(); };
+                MouseLeave += delegate { hover = false; Invalidate(); };
+            }
+            else Drag.Attach(this);
         }
 
         public int NeededHeight(int width)
@@ -793,9 +979,10 @@ namespace Loaleo
                 TextRenderer.DrawText(e.Graphics, LeftText, f, ClientRectangle, c, Theme.Wrap);
                 return;
             }
+            if (link && hover) e.Graphics.Clear(p.Hover);
             TextRenderer.DrawText(e.Graphics, LeftText, f, ClientRectangle, c, Theme.Left);
             if (RightText != null)
-                TextRenderer.DrawText(e.Graphics, RightText, f, ClientRectangle, p.Text, Theme.Right);
+                TextRenderer.DrawText(e.Graphics, link ? RightText + "  \u203A" : RightText, f, ClientRectangle, p.Text, Theme.Right);
         }
     }
 
@@ -817,6 +1004,63 @@ namespace Loaleo
             int inner = Width - 4;
             using (var b = new SolidBrush(p.BarFill))
                 e.Graphics.FillRectangle(b, 2, 2, (int)(inner * Math.Max(0f, Math.Min(1f, Used))), Height - 4);
+        }
+    }
+
+    // Battery capacity over time: one bar per month (or per day while the history is short)
+    class HistoryChart : Control
+    {
+        public List<string> Labels = new List<string>();
+        public List<double> Values = new List<double>();   // percent of design capacity
+
+        public HistoryChart()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Drag.Attach(this);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(p.Bg);
+            int n = Values.Count;
+            if (n == 0) return;
+            int top = Theme.S(16), labelH = Theme.S(18);
+            int bottom = Height - labelH;
+            int chartH = bottom - top;
+            double min = 100;
+            foreach (double v in Values) min = Math.Min(min, v);
+            double lo = Math.Min(50, Math.Floor((min - 5) / 10) * 10), hi = 100;
+            int gap = Theme.S(4);
+            int bw = Math.Min(Theme.S(26), (Width - gap * (n - 1)) / n);
+
+            using (var dash = new Pen(p.Line) { DashStyle = DashStyle.Dot })
+                g.DrawLine(dash, 0, top, Width - 1, top);                    // 100 % = new
+            using (var pen = new Pen(p.Line)) g.DrawLine(pen, 0, bottom, Width - 1, bottom);
+            TextRenderer.DrawText(g, "100 %", Theme.Small, new Rectangle(0, 0, Width, top - Theme.S(2)), p.Muted, Theme.Right);
+
+            for (int i = 0; i < n; i++)
+            {
+                double v = Math.Max(lo, Math.Min(hi, Values[i]));
+                int h = Math.Max(1, (int)Math.Round((v - lo) / (hi - lo) * chartH));
+                int x = i * (bw + gap);
+                bool last = i == n - 1;
+                using (var b = new SolidBrush(last ? p.BarFill : p.Line))
+                    g.FillRectangle(b, x, bottom - h, bw, h);
+            }
+            var lab = new Rectangle(0, bottom + Theme.S(2), Width, labelH - Theme.S(2));
+            TextRenderer.DrawText(g, Labels[0], Theme.Small, lab, p.Muted, Theme.Left);
+            if (n > 1)
+            {
+                string t = Labels[n - 1] + " · " + Math.Round(Values[n - 1]) + " %";
+                int lastRight = (n - 1) * (bw + gap) + bw;
+                int w = TextRenderer.MeasureText(t, Theme.Small).Width;
+                int firstW = TextRenderer.MeasureText(Labels[0], Theme.Small).Width;
+                int x = Math.Max(firstW + Theme.S(12), lastRight - w);
+                TextRenderer.DrawText(g, t, Theme.Small, new Rectangle(x, lab.Y, w + Theme.S(4), lab.Height), p.Text, Theme.Left);
+            }
         }
     }
 
@@ -1191,6 +1435,7 @@ namespace Loaleo
                 case "auto": BuildAutomation(); break;
                 case "rules": BuildRules(); break;
                 case "winget": BuildWinget(); break;
+                case "battery": BuildBattery(); break;
                 default: BuildMain(); break;
             }
             body.ResumeLayout();
@@ -1222,7 +1467,16 @@ namespace Loaleo
             var bar = new Bar();
             bar.Used = used;
             Add(bar, Theme.S(8), Theme.S(8));
-            AddLine(L.T("status.cleanup"), LastCleanupText(), Theme.S(18));
+            bool battery = Battery.Present;
+            AddLine(L.T("status.cleanup"), LastCleanupText(), Theme.S(battery ? 8 : 18));
+            if (battery)
+            {
+                var b = new TextLine(true);
+                b.LeftText = L.T("status.battery");
+                b.RightText = Battery.ChargeText();
+                b.Click += delegate { ShowBattery(); };
+                Add(b, b.NeededHeight(body.ClientSize.Width), Theme.S(18));
+            }
 
             AddCaption(L.T("caption.actions"));
             AddRow(L.T("act.check"), null, "[2]", delegate { StartCheck(); });
@@ -1280,6 +1534,108 @@ namespace Loaleo
             AddRow(L.T("auto.github"), L.T("auto.github.sub"), L.T("upd.mode." + Updater.Mode), delegate { CycleUpdateMode(); });
             AddNote(L.T("auto.note"), Theme.S(14));
             AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        bool batteryLoading;
+
+        void ShowBattery()
+        {
+            ShowMessage(null);
+            Battery.Load();
+            if (!Battery.CheckedToday && !batteryLoading)
+            {
+                batteryLoading = true;
+                var t = new Thread(delegate()
+                {
+                    Battery.Refresh();
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            batteryLoading = false;
+                            if (view == "battery") Rebuild();
+                        });
+                    }
+                    catch { }
+                });
+                t.IsBackground = true;
+                t.Start();
+            }
+            ShowView("battery");
+        }
+
+        void BuildBattery()
+        {
+            var nf = System.Globalization.CultureInfo.CurrentCulture;
+            AddCaption(L.T("caption.battery"));
+            AddLine(L.T("bat.charge"), Battery.Present ? Battery.ChargeText() : L.T("bat.unknown"), Theme.S(8));
+            string health = L.T(batteryLoading ? "bat.reading" : "bat.unknown");
+            if (Battery.Design > 0)
+                health = L.F("bat.health.val", Math.Round(Battery.Full / Battery.Design * 100),
+                             (Battery.Full / 1000).ToString("0.0", nf), (Battery.Design / 1000).ToString("0.0", nf));
+            AddLine(L.T("bat.health"), health, Theme.S(8));
+            AddLine(L.T("bat.cycles"), Battery.Cycles > 0 ? Battery.Cycles.ToString() : L.T(batteryLoading ? "bat.reading" : "bat.unknown"), Theme.S(18));
+
+            AddCaption(L.T("caption.bathistory"));
+            var chart = new HistoryChart();
+            FillChart(chart);
+            if (chart.Values.Count >= 2)
+            {
+                Add(chart, Theme.S(92), Theme.S(8));
+                AddNote(L.T("bat.note"), Theme.S(14));
+            }
+            else AddNote(L.T(batteryLoading ? "bat.loading" : "bat.nohistory"), Theme.S(14));
+
+            var r = AddRow(L.T("bat.report"), L.T("bat.report.sub"), "[R]", delegate { OpenBatteryReport(); });
+            r.Enabled = !busy;
+            AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("main"); });
+        }
+
+        // one bar per month (last 12); while the history is short, one bar per entry
+        static void FillChart(HistoryChart chart)
+        {
+            var h = Battery.History;
+            var culture = new System.Globalization.CultureInfo(L.Code == "en" ? "en-GB" : "de-CH");
+            var months = new List<BatteryPoint>();
+            foreach (BatteryPoint bp in h)
+            {
+                if (months.Count > 0 && months[months.Count - 1].Date.Year == bp.Date.Year && months[months.Count - 1].Date.Month == bp.Date.Month)
+                    months[months.Count - 1] = bp;
+                else months.Add(bp);
+            }
+            bool byMonth = months.Count >= 3;
+            var src = byMonth ? months : h;
+            int start = Math.Max(0, src.Count - 12);
+            for (int i = start; i < src.Count; i++)
+            {
+                chart.Values.Add(src[i].Health);
+                chart.Labels.Add(src[i].Date.ToString(byMonth ? "MMM yy" : "d. MMM", culture));
+            }
+        }
+
+        void OpenBatteryReport()
+        {
+            if (busy) return;
+            busy = true;
+            ShowMessage(L.T("msg.bat.report"));
+            Rebuild();
+            var t = new Thread(delegate()
+            {
+                bool ok = false;
+                try { ok = Battery.OpenReport(); } catch (Exception ex) { App.Log("battery-html", ex); }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        busy = false;
+                        ShowMessage(ok ? null : L.T("msg.failed"));
+                        if (view == "battery") Rebuild();
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         void BuildWinget()
@@ -1564,6 +1920,7 @@ namespace Loaleo
                     else if (key == "3") { ShowMessage(null); ShowView("cleanup"); }
                     else if (key == "4") { ShowMessage(null); ShowView("settings"); }
                     else if (key == "t") ToggleTheme();
+                    else if (key == "b" && Battery.Present) ShowBattery();
                     else if (key == "0" || key == "esc") Close();
                     else handled = false;
                     break;
@@ -1578,6 +1935,11 @@ namespace Loaleo
                     else if (key == "2") { ShowMessage(null); ShowView("rules"); }
                     else if (key == "3") { ShowMessage(null); ShowView("auto"); }
                     else if (key == "4") ToggleLanguage();
+                    else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
+                    else handled = false;
+                    break;
+                case "battery":
+                    if (key == "r") OpenBatteryReport();
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
                     else handled = false;
                     break;

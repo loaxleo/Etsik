@@ -14,7 +14,7 @@ $SourceDir = $PSScriptRoot
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'loaleo PC Tool'
-$AppVersion  = '4.0.2'
+$AppVersion  = '4.1'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName
@@ -111,7 +111,7 @@ function Build-App {
     $cp.GenerateInMemory   = $false
     $cp.OutputAssembly     = $Exe
     $cp.CompilerOptions    = "/target:winexe /platform:anycpu /optimize+ /win32icon:`"$InstallDir\loaleo.ico`""
-    foreach ($r in 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll',
+    foreach ($r in 'System.dll', 'System.Core.dll', 'System.Xml.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll',
                    'Microsoft.CSharp.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll') {
         [void]$cp.ReferencedAssemblies.Add($r)
     }
