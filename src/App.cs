@@ -1,0 +1,1527 @@
+// loaleo PC Tool - Windows app
+// Compiled on your PC during setup (no ready-made .exe in the repository).
+// C# 5 / .NET Framework 4 / WinForms: starts fast, needs little memory.
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+[assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
+[assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
+[assembly: System.Reflection.AssemblyVersion("4.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.0.0.0")]
+
+namespace Loaleo
+{
+    // ==========================================================================
+    // Paths & basics
+    // ==========================================================================
+    static class App
+    {
+        public const string Version = "4.0";
+        public const string Repo = "loaxleo/loaleo_pc_tool";
+        public const string Name = "loaleo PC Tool";
+        public const string CleanupTask = "loaleo PC Tool - Cleanup";
+        public const string UpdateTask = "loaleo PC Tool - App updates";
+
+        public static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
+        public static readonly string StateDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "loaleo PC Tool");
+        public static readonly string SecureDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "loaleo PC Tool");
+        public static readonly string PsExe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+
+        public static string Exe { get { return Application.ExecutablePath; } }
+        public static string InDir(string file) { return Path.Combine(Dir, file); }
+        public static string InState(string file) { return Path.Combine(StateDir, file); }
+
+        public static void Log(string where, Exception ex)
+        {
+            try
+            {
+                Directory.CreateDirectory(StateDir);
+                File.AppendAllText(InState("error.log"),
+                    DateTime.Now.ToString("s") + "  [" + where + "]  " + ex.Message + Environment.NewLine);
+            }
+            catch { }
+        }
+
+        // Runs a PowerShell script without any window
+        public static void RunHidden(string script, string args)
+        {
+            if (!Path.IsPathRooted(script)) script = InDir(script);
+            var psi = new ProcessStartInfo(PsExe,
+                "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" " + args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = Path.GetDirectoryName(script);
+            Process.Start(psi);
+        }
+
+        // Runs a PowerShell script in a normal console window (PC check, ...)
+        public static void RunVisible(string script, string args)
+        {
+            if (!Path.IsPathRooted(script)) script = InDir(script);
+            var psi = new ProcessStartInfo(PsExe,
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" " + args);
+            psi.UseShellExecute = true;
+            psi.WorkingDirectory = Path.GetDirectoryName(script);
+            Process.Start(psi);
+        }
+    }
+
+    // ==========================================================================
+    // settings.ini (shared with the PowerShell scripts)
+    // ==========================================================================
+    static class Settings
+    {
+        static Dictionary<string, string> data;
+        static string FilePath { get { return App.InState("settings.ini"); } }
+
+        static void Load()
+        {
+            if (data != null) return;
+            data = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (string line in File.ReadAllLines(FilePath, Encoding.UTF8))
+                {
+                    int i = line.IndexOf('=');
+                    if (i > 0) data[line.Substring(0, i).Trim()] = line.Substring(i + 1).Trim();
+                }
+            }
+            catch { }
+        }
+
+        public static string Get(string key, string fallback)
+        {
+            Load();
+            string v;
+            return data.TryGetValue(key, out v) && v.Length > 0 ? v : fallback;
+        }
+
+        public static void Set(string key, string value)
+        {
+            Load();
+            data[key] = value;
+            try
+            {
+                Directory.CreateDirectory(App.StateDir);
+                var sb = new StringBuilder();
+                foreach (var kv in data) sb.Append(kv.Key).Append('=').Append(kv.Value).Append("\r\n");
+                File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { App.Log("settings", ex); }
+        }
+    }
+
+    // ==========================================================================
+    // Texts (lang\de.txt, lang\en.txt) - German is the default
+    // ==========================================================================
+    static class L
+    {
+        static readonly Dictionary<string, string> texts = new Dictionary<string, string>();
+        public static string Code = "de";
+
+        public static void Load(string code)
+        {
+            Code = code == "en" ? "en" : "de";
+            texts.Clear();
+            Read("en");                      // fallback for missing keys
+            if (Code != "en") Read(Code);
+        }
+
+        static void Read(string code)
+        {
+            try
+            {
+                foreach (string line in File.ReadAllLines(Path.Combine(App.Dir, "lang", code + ".txt"), Encoding.UTF8))
+                {
+                    if (line.StartsWith("#")) continue;
+                    int i = line.IndexOf('=');
+                    if (i > 0) texts[line.Substring(0, i).Trim()] = line.Substring(i + 1).Replace("\\n", "\n");
+                }
+            }
+            catch { }
+        }
+
+        public static string T(string key)
+        {
+            string v;
+            return texts.TryGetValue(key, out v) ? v : key;
+        }
+
+        public static string F(string key, params object[] args)
+        {
+            try { return string.Format(T(key), args); } catch { return T(key); }
+        }
+    }
+
+    // ==========================================================================
+    // Sound (Windows Core Audio)
+    // ==========================================================================
+    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        int f(); int g(); int h(); int i();
+        int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
+        int j();
+        int GetMasterVolumeLevelScalar(out float pfLevel);
+        int k(); int l(); int m(); int n();
+        int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, Guid pguidEventContext);
+        int GetMute(out bool pbMute);
+    }
+
+    [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        int Activate(ref Guid id, int clsCtx, int activationParams, out IAudioEndpointVolume aev);
+    }
+
+    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        int f();
+        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+    }
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumeratorComObject { }
+
+    static class Sound
+    {
+        static IAudioEndpointVolume Endpoint()
+        {
+            var enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+            IMMDevice dev;
+            Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 1, out dev));
+            IAudioEndpointVolume epv;
+            Guid id = typeof(IAudioEndpointVolume).GUID;
+            Marshal.ThrowExceptionForHR(dev.Activate(ref id, 23, 0, out epv));
+            return epv;
+        }
+
+        // null = no audio device
+        public static bool? Muted
+        {
+            get
+            {
+                try { bool m; Marshal.ThrowExceptionForHR(Endpoint().GetMute(out m)); return m; }
+                catch { return null; }
+            }
+        }
+
+        public static void SetMuted(bool mute)
+        {
+            Marshal.ThrowExceptionForHR(Endpoint().SetMute(mute, Guid.Empty));
+        }
+
+        // Switched by hand -> a Wi-Fi rule must not undo it later
+        public static void ForgetRule()
+        {
+            try { File.Delete(Path.Combine(App.StateDir, "rule-state", "mute.txt")); } catch { }
+        }
+
+        // Returns the new state: true = muted, null = no device
+        public static bool? Toggle()
+        {
+            bool? m = Muted;
+            if (m == null) return null;
+            SetMuted(!m.Value);
+            ForgetRule();
+            return !m.Value;
+        }
+    }
+
+    // ==========================================================================
+    // Scheduled tasks (fast COM check instead of slow PowerShell cmdlets)
+    // ==========================================================================
+    static class Tasks
+    {
+        public static bool Exists(string name)
+        {
+            try
+            {
+                dynamic svc = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+                svc.Connect();
+                dynamic folder = svc.GetFolder("\\");
+                folder.GetTask(name);
+                return true;
+            }
+            catch { return false; }
+        }
+    }
+
+    // ==========================================================================
+    // Ctrl+Alt+M shortcut
+    // ==========================================================================
+    static class Hotkey
+    {
+        static string Programs { get { return Environment.GetFolderPath(Environment.SpecialFolder.Programs); } }
+        static readonly string[] Names = { "loaleo Fokusmodus (Strg+Alt+M).lnk", "loaleo Focus mode (Ctrl+Alt+M).lnk" };
+
+        public static bool Installed
+        {
+            get
+            {
+                foreach (string n in Names) if (File.Exists(Path.Combine(Programs, n))) return true;
+                return false;
+            }
+        }
+
+        public static void Set(bool on)
+        {
+            foreach (string n in Names)
+                try { File.Delete(Path.Combine(Programs, n)); } catch { }
+            if (!on) return;
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic lnk = shell.CreateShortcut(Path.Combine(Programs, L.Code == "en" ? Names[1] : Names[0]));
+            lnk.TargetPath = App.Exe;
+            lnk.Arguments = "--toggle";
+            lnk.WorkingDirectory = App.Dir;
+            lnk.Hotkey = "CTRL+ALT+M";
+            lnk.WindowStyle = 7;
+            lnk.IconLocation = Path.Combine(Environment.SystemDirectory, "SndVol.exe") + ",0";
+            lnk.Description = L.T("hotkey.desc");
+            lnk.Save();
+        }
+    }
+
+    // ==========================================================================
+    // Wi-Fi rules: wifi-rules.txt = "action<TAB>network<TAB>network..."
+    // ==========================================================================
+    static class Rules
+    {
+        public static readonly string[] Keys = { "mute", "volume", "btoff", "bton" };
+        static string FilePath { get { return App.InState("wifi-rules.txt"); } }
+
+        public static Dictionary<string, List<string>> Load()
+        {
+            var r = new Dictionary<string, List<string>>();
+            foreach (string k in Keys) r[k] = new List<string>();
+            try
+            {
+                foreach (string line in File.ReadAllLines(FilePath, Encoding.UTF8))
+                {
+                    string[] p = line.Split('\t');
+                    if (p.Length < 2 || !r.ContainsKey(p[0])) continue;
+                    for (int i = 1; i < p.Length; i++)
+                        if (p[i].Length > 0 && !r[p[0]].Contains(p[i])) r[p[0]].Add(p[i]);
+                }
+            }
+            catch { }
+            return r;
+        }
+
+        public static void Save(Dictionary<string, List<string>> r)
+        {
+            var sb = new StringBuilder();
+            foreach (string k in Keys)
+            {
+                sb.Append(k);
+                foreach (string n in r[k]) sb.Append('\t').Append(n);
+                sb.Append("\r\n");
+            }
+            Directory.CreateDirectory(App.StateDir);
+            File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
+        }
+
+        public static int ActiveCount()
+        {
+            int n = 0;
+            foreach (var kv in Load()) if (kv.Value.Count > 0) n++;
+            return n;
+        }
+
+        // Wi-Fi networks this PC has been connected to at least once (Windows network history)
+        public static List<string> KnownNetworks()
+        {
+            var list = new List<string>();
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(
+                    @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles"))
+                {
+                    if (key != null)
+                    {
+                        foreach (string sub in key.GetSubKeyNames())
+                        {
+                            using (RegistryKey p = key.OpenSubKey(sub))
+                            {
+                                if (p == null) continue;
+                                object type = p.GetValue("NameType");
+                                string name = p.GetValue("ProfileName") as string;
+                                if (type is int && (int)type == 71 && !string.IsNullOrEmpty(name) && !list.Contains(name))
+                                    list.Add(name);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            list.Sort(StringComparer.CurrentCultureIgnoreCase);
+            return list;
+        }
+    }
+
+    // ==========================================================================
+    // Updates from GitHub
+    // ==========================================================================
+    static class Updater
+    {
+        // update mode: auto | notify | off
+        public static string Mode { get { return Settings.Get("update", "notify"); } }
+
+        static Version Norm(string v)
+        {
+            Version r;
+            if (v == null) return null;
+            v = v.Trim().TrimStart('v', 'V');
+            if (v.IndexOf('.') < 0) v += ".0";
+            return Version.TryParse(v, out r) ? r : null;
+        }
+
+        public static bool IsNewer(string v)
+        {
+            Version a = Norm(v), b = Norm(App.Version);
+            return a != null && b != null && a > b;
+        }
+
+        // Latest release on GitHub; null if unavailable
+        public static string Latest(out string zipUrl)
+        {
+            zipUrl = null;
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
+            using (var wc = new WebClient())
+            {
+                wc.Headers.Add("User-Agent", "loaleo-pc-tool");
+                wc.Encoding = Encoding.UTF8;
+                string json = wc.DownloadString("https://api.github.com/repos/" + App.Repo + "/releases/latest");
+                Match tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
+                Match zip = Regex.Match(json, "\"zipball_url\"\\s*:\\s*\"([^\"]+)\"");
+                if (zip.Success) zipUrl = zip.Groups[1].Value;
+                return tag.Success ? tag.Groups[1].Value.TrimStart('v', 'V') : null;
+            }
+        }
+
+        // Checks at most once a day; returns the newer version or null
+        public static string CheckDaily()
+        {
+            if (Mode == "off") return null;
+            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            if (Settings.Get("updateChecked", "") == today)
+            {
+                string known = Settings.Get("updateAvailable", "");
+                return IsNewer(known) ? known : null;
+            }
+            string url;
+            string latest = Latest(out url);
+            Settings.Set("updateChecked", today);
+            if (latest != null && IsNewer(latest))
+            {
+                Settings.Set("updateAvailable", latest);
+                return latest;
+            }
+            Settings.Set("updateAvailable", "");
+            return null;
+        }
+
+        // Downloads the release and starts its setup in update mode (no questions)
+        public static void Install()
+        {
+            string url;
+            string latest = Latest(out url);
+            if (latest == null || url == null) throw new Exception(L.T("upd.none"));
+            string temp = Path.Combine(Path.GetTempPath(), "loaleo-update-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
+            Directory.CreateDirectory(temp);
+            string zipFile = Path.Combine(temp, "release.zip");
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+            using (var wc = new WebClient())
+            {
+                wc.Headers.Add("User-Agent", "loaleo-pc-tool");
+                wc.DownloadFile(url, zipFile);
+            }
+            string folder = Path.Combine(temp, "x");
+            ZipFile.ExtractToDirectory(zipFile, folder);
+            string[] found = Directory.GetFiles(folder, "Setup.ps1", SearchOption.AllDirectories);
+            if (found.Length == 0) throw new Exception("Setup.ps1 not found");
+            App.RunVisible(found[0], "-Update -CleanupFolder \"" + temp + "\"");
+        }
+    }
+
+    // ==========================================================================
+    // Colors (D3 look) & sizes
+    // ==========================================================================
+    class Palette
+    {
+        public Color Bg, Line, Text, Muted, Hover, Pressed, Focus, Raised, BarFill, SegActive;
+    }
+
+    static class Theme
+    {
+        static Color C(string hex) { return ColorTranslator.FromHtml(hex); }
+
+        public static readonly Palette Dark = new Palette
+        {
+            Bg = C("#1A1A1A"), Line = C("#5C5C5C"), Text = C("#E6E6E6"), Muted = C("#A3A3A3"),
+            Hover = C("#262626"), Pressed = C("#333333"), Focus = C("#A3A3A3"), Raised = C("#262626"),
+            BarFill = C("#CCCCCC"), SegActive = C("#4D4D4D")
+        };
+
+        public static readonly Palette Light = new Palette
+        {
+            Bg = C("#F5F5F5"), Line = C("#8C8C8C"), Text = C("#1A1A1A"), Muted = C("#5C5C5C"),
+            Hover = C("#E8E8E8"), Pressed = C("#DDDDDD"), Focus = C("#5C5C5C"), Raised = C("#E8E8E8"),
+            BarFill = C("#4D4D4D"), SegActive = C("#CCCCCC")
+        };
+
+        public static Palette P = Dark;
+        public static bool IsDark { get { return P == Dark; } }
+
+        public static float Scale = 1f;
+        public static int S(float v) { return (int)Math.Round(v * Scale); }
+
+        public static readonly Font Normal = new Font("Tahoma", 9.75f);
+        public static readonly Font Bold = new Font("Tahoma", 9.75f, FontStyle.Bold);
+        public static readonly Font Small = new Font("Tahoma", 9f);
+        public static readonly Font SmallBold = new Font("Tahoma", 8.25f, FontStyle.Bold);
+        public static readonly Font Title = new Font("Tahoma", 11.25f, FontStyle.Bold);
+
+        public static void Load()
+        {
+            string t = Settings.Get("theme", "");
+            if (t == "")
+            {
+                // first start: follow the Windows app mode
+                try
+                {
+                    object v = Registry.GetValue(
+                        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                        "AppsUseLightTheme", 0);
+                    t = (v is int && (int)v == 1) ? "Light" : "Dark";
+                }
+                catch { t = "Dark"; }
+            }
+            P = t == "Light" ? Light : Dark;
+        }
+
+        public const TextFormatFlags Left = TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        public const TextFormatFlags Right = TextFormatFlags.Right | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        public const TextFormatFlags Center = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        public const TextFormatFlags Wrap = TextFormatFlags.Left | TextFormatFlags.Top |
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+    }
+
+    // ==========================================================================
+    // Window dragging (from any empty spot)
+    // ==========================================================================
+    static class Drag
+    {
+        [DllImport("user32.dll")] static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        public static void Attach(Control c)
+        {
+            c.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                Form f = c.FindForm();
+                if (f == null) return;
+                ReleaseCapture();
+                SendMessage(f.Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // WM_NCLBUTTONDOWN, HTCAPTION
+            };
+        }
+    }
+
+    // ==========================================================================
+    // Drawn controls
+    // ==========================================================================
+    // Clickable row in the D3 look: title, optional sub line, right text or ON/OFF switch
+    class Row : Control
+    {
+        public string Title = "", Sub = null, RightText = null;
+        public int Seg = -1;            // -1 none, 0 off, 1 on, 2 unknown
+        public int Speaker = 0;         // 0 none, 1 sound on, 2 muted
+        public bool Centered = false, Filled = false, BoldTitle = false;
+        bool hover, down;
+
+        public Row()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnEnabledChanged(e); }
+
+        protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            Color bg = !Enabled ? p.Bg : down ? p.Pressed : hover ? p.Hover : Filled ? p.Raised : p.Bg;
+            g.Clear(bg);
+            using (var pen = new Pen(Focused ? p.Focus : p.Line))
+                g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+
+            Color text = Enabled ? p.Text : p.Muted;
+            if (Centered)
+            {
+                TextRenderer.DrawText(g, Title, Theme.Bold, ClientRectangle, text, Theme.Center);
+                return;
+            }
+
+            int pad = Theme.S(Speaker > 0 ? 14 : 12);
+            int x = pad;
+            if (Speaker > 0)
+            {
+                DrawSpeaker(g, new Rectangle(x, (Height - Theme.S(22)) / 2, Theme.S(22), Theme.S(22)), text, Speaker == 2);
+                x += Theme.S(22) + Theme.S(14);
+            }
+
+            int right = Width - pad;
+            if (Seg >= 0)
+            {
+                Size on = TextRenderer.MeasureText(L.T("seg.on"), Theme.SmallBold);
+                Size off = TextRenderer.MeasureText(L.T("seg.off"), Theme.SmallBold);
+                int wOn = on.Width + Theme.S(10), wOff = off.Width + Theme.S(10), h = Theme.S(22);
+                int sx = right - wOn - wOff, sy = (Height - h) / 2;
+                var rOn = new Rectangle(sx, sy, wOn, h);
+                var rOff = new Rectangle(sx + wOn, sy, wOff, h);
+                using (var b = new SolidBrush(p.SegActive))
+                {
+                    if (Seg == 1) g.FillRectangle(b, rOn);
+                    if (Seg == 0) g.FillRectangle(b, rOff);
+                }
+                using (var pen = new Pen(p.Line)) g.DrawRectangle(pen, sx, sy, wOn + wOff - 1, h - 1);
+                TextRenderer.DrawText(g, L.T("seg.on"), Theme.SmallBold, rOn, Seg == 1 ? p.Text : p.Muted, Theme.Center);
+                TextRenderer.DrawText(g, L.T("seg.off"), Theme.SmallBold, rOff, Seg == 0 ? p.Text : p.Muted, Theme.Center);
+                right = sx - Theme.S(12);
+            }
+            else if (!string.IsNullOrEmpty(RightText))
+            {
+                Size sz = TextRenderer.MeasureText(RightText, Theme.Small);
+                TextRenderer.DrawText(g, RightText, Theme.Small, new Rectangle(right - sz.Width, 0, sz.Width, Height), p.Muted, Theme.Right);
+                right -= sz.Width + Theme.S(12);
+            }
+
+            Font tf = (Sub != null || BoldTitle) ? Theme.Bold : Theme.Normal;
+            if (Sub == null)
+            {
+                TextRenderer.DrawText(g, Title, tf, new Rectangle(x, 0, right - x, Height), text, Theme.Left);
+            }
+            else
+            {
+                int th = TextRenderer.MeasureText("Ag", tf).Height, sh = TextRenderer.MeasureText("Ag", Theme.Small).Height;
+                int ty = (Height - th - sh - Theme.S(2)) / 2;
+                TextRenderer.DrawText(g, Title, tf, new Rectangle(x, ty, right - x, th), text, Theme.Left);
+                TextRenderer.DrawText(g, Sub, Theme.Small, new Rectangle(x, ty + th + Theme.S(2), right - x, sh), p.Muted, Theme.Left);
+            }
+        }
+
+        static void DrawSpeaker(Graphics g, Rectangle r, Color c, bool muted)
+        {
+            float k = r.Width / 24f;
+            Func<float, float, PointF> P = (px, py) => new PointF(r.X + px * k, r.Y + py * k);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var pen = new Pen(c, 1.8f * k))
+            {
+                pen.LineJoin = LineJoin.Miter;
+                g.DrawPolygon(pen, new[] { P(11, 5), P(6, 9), P(3, 9), P(3, 15), P(6, 15), P(11, 19) });
+                if (muted)
+                {
+                    g.DrawLine(pen, P(16, 9), P(22, 15));
+                    g.DrawLine(pen, P(22, 9), P(16, 15));
+                }
+                else
+                {
+                    g.DrawArc(pen, r.X + 6.93f * k, r.Y + 7f * k, 10f * k, 10f * k, -44.4f, 88.8f);
+                    g.DrawArc(pen, r.X + 1.86f * k, r.Y + 2f * k, 20f * k, 20f * k, -44.4f, 88.8f);
+                }
+            }
+            g.SmoothingMode = SmoothingMode.Default;
+        }
+    }
+
+    // Non-clickable text: caption, "label ... value" line, wrapped note
+    class TextLine : Control
+    {
+        public string LeftText = "", RightText = null;
+        public bool Caption = false, Wrap = false, Muted = false;
+
+        public TextLine()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Drag.Attach(this);
+        }
+
+        public int NeededHeight(int width)
+        {
+            if (Wrap) return TextRenderer.MeasureText(LeftText, Theme.Small, new Size(width, 1000), Theme.Wrap).Height + Theme.S(2);
+            return TextRenderer.MeasureText("Ag", Caption ? Theme.SmallBold : Theme.Small).Height + Theme.S(2);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            Font f = Caption ? Theme.SmallBold : Theme.Small;
+            Color c = (Caption || Muted || Wrap) ? p.Muted : p.Text;
+            if (Wrap)
+            {
+                TextRenderer.DrawText(e.Graphics, LeftText, f, ClientRectangle, c, Theme.Wrap);
+                return;
+            }
+            TextRenderer.DrawText(e.Graphics, LeftText, f, ClientRectangle, c, Theme.Left);
+            if (RightText != null)
+                TextRenderer.DrawText(e.Graphics, RightText, f, ClientRectangle, p.Text, Theme.Right);
+        }
+    }
+
+    // Storage bar
+    class Bar : Control
+    {
+        public float Used;
+        public Bar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Drag.Attach(this);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            using (var pen = new Pen(p.Line)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            int inner = Width - 4;
+            using (var b = new SolidBrush(p.BarFill))
+                e.Graphics.FillRectangle(b, 2, 2, (int)(inner * Math.Max(0f, Math.Min(1f, Used))), Height - 4);
+        }
+    }
+
+    // Checkbox row for the network dropdown
+    class CheckRow : Control
+    {
+        public bool Checked;
+        bool hover;
+        public CheckRow()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e) { Checked = !Checked; Invalidate(); base.OnClick(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(hover ? p.Hover : p.Bg);
+            int b = Theme.S(14), y = (Height - b) / 2, x = Theme.S(4);
+            using (var pen = new Pen(hover ? p.Focus : p.Line)) g.DrawRectangle(pen, x, y, b - 1, b - 1);
+            if (Checked)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var pen = new Pen(p.Text, Theme.S(2)))
+                    g.DrawLines(pen, new[] { new PointF(x + b * 0.2f, y + b * 0.5f), new PointF(x + b * 0.42f, y + b * 0.72f), new PointF(x + b * 0.82f, y + b * 0.25f) });
+                g.SmoothingMode = SmoothingMode.Default;
+            }
+            TextRenderer.DrawText(g, Text, Theme.Small, new Rectangle(x + b + Theme.S(8), 0, Width - x - b - Theme.S(8), Height), p.Text, Theme.Left);
+        }
+    }
+
+    // ==========================================================================
+    // Small notice at the bottom right (shortcut feedback, update notice)
+    // ==========================================================================
+    class Notice : Form
+    {
+        readonly string title, text;
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+
+        public Notice(string title, string text, int ms, EventHandler onClick)
+        {
+            this.title = title; this.text = text;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Theme.P.Bg;
+            Size = new Size(Theme.S(300), Theme.S(64));
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(wa.Right - Width - Theme.S(12), wa.Bottom - Height - Theme.S(12));
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            timer.Interval = ms;
+            timer.Tick += delegate { timer.Stop(); Close(); };
+            if (onClick != null) { Cursor = Cursors.Hand; Click += onClick; Click += delegate { Close(); }; }
+            else Click += delegate { Close(); };
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override void OnShown(EventArgs e) { timer.Start(); base.OnShown(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            using (var pen = new Pen(p.Line)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            int pad = Theme.S(14);
+            int th = TextRenderer.MeasureText("Ag", Theme.Bold).Height;
+            TextRenderer.DrawText(e.Graphics, title, Theme.Bold, new Rectangle(pad, pad - Theme.S(2), Width - 2 * pad, th), p.Text, Theme.Left);
+            TextRenderer.DrawText(e.Graphics, text, Theme.Small, new Rectangle(pad, pad + th, Width - 2 * pad, Height - pad - th), p.Muted, Theme.Left);
+        }
+    }
+
+    // ==========================================================================
+    // Network dropdown (checkboxes, only known networks)
+    // ==========================================================================
+    class NetworkPopup : Form
+    {
+        public bool Changed;
+        readonly string key;
+        readonly Dictionary<string, List<string>> rules;
+
+        public NetworkPopup(string key, Rectangle below)
+        {
+            this.key = key;
+            rules = Rules.Load();
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Theme.P.Line;                     // 1 px frame
+            Padding = new Padding(1);
+            KeyPreview = true;
+            KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
+
+            var panel = new Panel();
+            panel.Dock = DockStyle.Fill;
+            panel.BackColor = Theme.P.Bg;
+            panel.AutoScroll = true;
+            panel.Padding = new Padding(Theme.S(8), Theme.S(6), Theme.S(8), Theme.S(6));
+            Controls.Add(panel);
+
+            var selected = rules[key];
+            var all = Rules.KnownNetworks();
+            foreach (string n in selected) if (!all.Contains(n)) all.Add(n);   // so it can still be removed
+            int rowH = Theme.S(28), w = below.Width;
+            int y = Theme.S(6);
+
+            if (all.Count == 0)
+            {
+                var t = new TextLine();
+                t.Wrap = true;
+                t.LeftText = L.T("rules.none");
+                t.SetBounds(Theme.S(10), y, w - Theme.S(22), t.NeededHeight(w - Theme.S(22)));
+                panel.Controls.Add(t);
+                y += t.Height;
+            }
+            foreach (string n in all)
+            {
+                var c = new CheckRow();
+                c.Text = n;
+                c.Checked = selected.Contains(n);
+                c.SetBounds(Theme.S(8), y, w - Theme.S(18) - (all.Count > 7 ? SystemInformation.VerticalScrollBarWidth : 0), rowH);
+                string name = n;
+                c.Click += delegate
+                {
+                    var list = rules[this.key];
+                    list.Remove(name);
+                    if (c.Checked) list.Add(name);
+                    list.Sort(StringComparer.CurrentCultureIgnoreCase);
+                    Rules.Save(rules);
+                    Changed = true;
+                };
+                panel.Controls.Add(c);
+                y += rowH;
+            }
+            int h = Math.Min(y + Theme.S(8), Theme.S(230)) + 2;
+            Bounds = new Rectangle(below.X, below.Bottom - 1, w, h);
+            Deactivate += delegate { Close(); };
+        }
+    }
+
+    // ==========================================================================
+    // Main window
+    // ==========================================================================
+    class MainForm : Form
+    {
+        readonly Panel header = new Panel();
+        readonly Panel body = new Panel();
+        readonly Row quit = new Row();
+        readonly Row message = new Row();
+        Row themeButton, focusRow;
+        string view = "main";
+        EventHandler messageClick = null;
+        bool busy = false;
+        readonly Dictionary<string, bool> tasks = new Dictionary<string, bool>();
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        bool? lastMute = null;
+
+        public MainForm()
+        {
+            Text = App.Name;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            try { Icon = Icon.ExtractAssociatedIcon(App.Exe); } catch { }
+
+            ClientSize = new Size(Theme.S(400), Theme.S(560));
+            Padding = new Padding(Theme.S(22), Theme.S(22), Theme.S(22), Theme.S(18));
+            PlaceWindow();
+            Drag.Attach(this);
+
+            // header: name, light/dark button, version, line
+            header.Dock = DockStyle.Top;
+            header.Height = Theme.S(48);
+            header.Paint += PaintHeader;
+            Drag.Attach(header);
+            themeButton = new Row();
+            themeButton.Centered = true;
+            themeButton.Click += delegate { ToggleTheme(); };
+            header.Controls.Add(themeButton);
+            header.Resize += delegate { LayoutHeader(); };
+
+            quit.Dock = DockStyle.Bottom;
+            quit.Height = Theme.S(38);
+            quit.Centered = true;
+            quit.Filled = true;
+            quit.Click += delegate { Close(); };
+
+            message.Dock = DockStyle.Bottom;
+            message.Visible = false;
+            message.Click += delegate { if (messageClick != null) messageClick(this, EventArgs.Empty); };
+
+            body.Dock = DockStyle.Fill;
+            Drag.Attach(body);
+
+            Controls.Add(body);
+            Controls.Add(message);
+            Controls.Add(quit);
+            Controls.Add(header);
+            body.BringToFront();
+
+            KeyDown += OnKey;
+            FormClosing += delegate { SavePosition(); };
+            Activated += delegate { if (view == "main") Rebuild(); };
+
+            ReadTasks();
+            ApplyTheme();
+            ShowView("main");
+
+            timer.Interval = 1000;
+            timer.Tick += delegate
+            {
+                // follows Ctrl+Alt+M / Wi-Fi rules while the window is open
+                bool? m = Sound.Muted;
+                if (focusRow != null && m != lastMute) { lastMute = m; UpdateFocusRow(); }
+            };
+            timer.Start();
+
+            CheckForUpdateInBackground();
+        }
+
+        // --- position ------------------------------------------------------------
+        void PlaceWindow()
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            var pos = new Point(wa.Right - Width - Theme.S(12), wa.Bottom - Height - Theme.S(12));
+            try
+            {
+                string[] xy = Settings.Get("window", "").Split(';');
+                if (xy.Length == 2)
+                {
+                    var saved = new Point(int.Parse(xy[0]), int.Parse(xy[1]));
+                    foreach (Screen s in Screen.AllScreens)
+                        if (s.WorkingArea.Contains(new Rectangle(saved, new Size(Theme.S(120), Theme.S(80))))) { pos = saved; break; }
+                }
+            }
+            catch { }
+            Location = pos;
+        }
+
+        void SavePosition()
+        {
+            Settings.Set("window", Left + ";" + Top);
+        }
+
+        // --- painting --------------------------------------------------------------
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Theme.P.Bg);
+            using (var pen = new Pen(Theme.P.Line)) e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        }
+
+        void PaintHeader(object sender, PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            int lineY = Theme.S(30);
+            TextRenderer.DrawText(e.Graphics, App.Name, Theme.Title, new Rectangle(0, 0, header.Width, lineY - Theme.S(6)), p.Text, Theme.Left);
+            string v = "v" + App.Version;
+            TextRenderer.DrawText(e.Graphics, v, Theme.Small, new Rectangle(0, 0, header.Width, lineY - Theme.S(6)), p.Muted, Theme.Right);
+            using (var pen = new Pen(p.Line)) e.Graphics.DrawLine(pen, 0, lineY, header.Width, lineY);
+        }
+
+        void LayoutHeader()
+        {
+            int vw = TextRenderer.MeasureText("v" + App.Version, Theme.Small).Width;
+            int bw = TextRenderer.MeasureText(themeButton.Title, Theme.Bold).Width + Theme.S(16);
+            themeButton.SetBounds(header.Width - vw - Theme.S(10) - bw, 0, bw, Theme.S(22));
+        }
+
+        void ApplyTheme()
+        {
+            BackColor = Theme.P.Bg;
+            header.BackColor = body.BackColor = Theme.P.Bg;
+            themeButton.Title = Theme.IsDark ? L.T("theme.light") : L.T("theme.dark");
+            LayoutHeader();
+            Invalidate(true);
+        }
+
+        void ToggleTheme()
+        {
+            Theme.P = Theme.IsDark ? Theme.Light : Theme.Dark;
+            Settings.Set("theme", Theme.IsDark ? "Dark" : "Light");
+            ApplyTheme();
+            Rebuild();
+        }
+
+        // --- message line ------------------------------------------------------------
+        void ShowMessage(string text, EventHandler onClick)
+        {
+            messageClick = onClick;
+            if (text == null) { message.Visible = false; return; }
+            message.Title = text;
+            message.RightText = onClick != null ? L.T("msg.open") : null;
+            message.Cursor = onClick != null ? Cursors.Hand : Cursors.Default;
+            message.Height = Theme.S(36);
+            message.Visible = true;
+            message.Invalidate();
+        }
+
+        void ShowMessage(string text) { ShowMessage(text, null); }
+
+        // --- views -----------------------------------------------------------------------
+        int y;
+
+        T Add<T>(T c, int height, int gapAfter) where T : Control
+        {
+            c.SetBounds(0, y, body.ClientSize.Width, height);
+            body.Controls.Add(c);
+            y += height + gapAfter;
+            return c;
+        }
+
+        Row AddRow(string title, string sub, string right, EventHandler click)
+        {
+            var r = new Row();
+            r.Title = title; r.Sub = sub; r.RightText = right;
+            r.Click += click;
+            return Add(r, Theme.S(sub != null ? 56 : 42), Theme.S(8));
+        }
+
+        void AddCaption(string text)
+        {
+            var t = new TextLine();
+            t.Caption = true;
+            t.LeftText = text;
+            Add(t, t.NeededHeight(body.ClientSize.Width), Theme.S(6));
+        }
+
+        void AddLine(string left, string right, int gapAfter)
+        {
+            var t = new TextLine();
+            t.LeftText = left;
+            t.RightText = right;
+            Add(t, t.NeededHeight(body.ClientSize.Width), gapAfter);
+        }
+
+        void AddNote(string text, int gapAfter)
+        {
+            var t = new TextLine();
+            t.Wrap = true;
+            t.LeftText = text;
+            Add(t, t.NeededHeight(body.ClientSize.Width), gapAfter);
+        }
+
+        void ShowView(string name)
+        {
+            view = name;
+            Rebuild();
+        }
+
+        void Rebuild()
+        {
+            body.SuspendLayout();
+            while (body.Controls.Count > 0) body.Controls[0].Dispose();
+            y = 0;
+            focusRow = null;
+            quit.Title = L.T("quit");
+            switch (view)
+            {
+                case "cleanup": BuildCleanup(); break;
+                case "settings": BuildSettings(); break;
+                case "auto": BuildAutomation(); break;
+                case "rules": BuildRules(); break;
+                default: BuildMain(); break;
+            }
+            body.ResumeLayout();
+            quit.Invalidate();
+            // the focused row may have been removed -> keep the keyboard on the window
+            if (ContainsFocus || Form.ActiveForm == this) { ActiveControl = null; Focus(); }
+        }
+
+        void BuildMain()
+        {
+            focusRow = new Row();
+            focusRow.Click += delegate { ToggleFocus(); };
+            Add(focusRow, Theme.S(64), Theme.S(18));
+            lastMute = Sound.Muted;
+            UpdateFocusRow();
+
+            AddCaption(L.T("caption.status"));
+            float used = 0;
+            string drive = L.T("status.unknown");
+            try
+            {
+                var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
+                double freeGb = d.AvailableFreeSpace / 1073741824.0;
+                used = 1f - (float)d.AvailableFreeSpace / d.TotalSize;
+                drive = L.F("status.free", freeGb.ToString("0.0"), Math.Round((1 - used) * 100));
+            }
+            catch { }
+            AddLine(L.T("status.drive"), drive, Theme.S(8));
+            var bar = new Bar();
+            bar.Used = used;
+            Add(bar, Theme.S(8), Theme.S(8));
+            AddLine(L.T("status.cleanup"), LastCleanupText(), Theme.S(18));
+
+            AddCaption(L.T("caption.actions"));
+            AddRow(L.T("act.check"), null, "[2]", delegate { StartCheck(); });
+            AddRow(L.T("act.cleanup"), null, "[3]", delegate { ShowMessage(null); ShowView("cleanup"); });
+            AddRow(L.T("act.settings"), null, "[4]", delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        void UpdateFocusRow()
+        {
+            if (focusRow == null) return;
+            bool? m = Sound.Muted;
+            focusRow.Enabled = m != null;
+            focusRow.Speaker = m == true ? 2 : 1;
+            focusRow.Title = L.T("focus.title");
+            string hint = Hotkey.Installed ? " · " + L.T("focus.key") : "";
+            focusRow.Sub = m == null ? L.T("focus.nodevice") : (m == true ? L.T("focus.muted") : L.T("focus.on")) + hint;
+            focusRow.Seg = m == null ? 2 : (m == true ? 1 : 0);
+            focusRow.Invalidate();
+        }
+
+        void BuildCleanup()
+        {
+            AddCaption(L.T("caption.cleanup"));
+            AddNote(L.F("cleanup.last", LastCleanupText()), Theme.S(12));
+            AddRow(L.T("cleanup.auto"), L.T("cleanup.auto.sub"), "[A]", delegate { StartCleanup(true); });
+            AddRow(L.T("cleanup.steps"), L.T("cleanup.steps.sub"), "[S]", delegate { StartCleanup(false); });
+            AddNote(L.T("cleanup.note"), Theme.S(14));
+            AddRow(L.T("back"), null, "[Esc]", delegate { ShowView("main"); });
+        }
+
+        void BuildSettings()
+        {
+            AddCaption(L.T("caption.settings"));
+            var hk = AddRow(L.T("set.hotkey"), L.T("set.hotkey.sub"), null, delegate { ToggleHotkey(); });
+            hk.Seg = Hotkey.Installed ? 1 : 0;
+            int n = Rules.ActiveCount();
+            AddRow(L.T("set.rules"), L.T("set.rules.sub"), n > 0 ? L.F("set.rules.active", n) : L.T("set.off"),
+                delegate { ShowMessage(null); ShowView("rules"); });
+            AddRow(L.T("set.auto"), L.T("set.auto.sub"), null, delegate { ShowMessage(null); ShowView("auto"); });
+            AddRow(L.T("set.lang"), L.T("set.lang.sub"), L.Code == "en" ? "English" : "Deutsch", delegate { ToggleLanguage(); });
+            y += Theme.S(6);
+            AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("main"); });
+            AddNote(L.T("set.uninstall"), 0);
+        }
+
+        void BuildAutomation()
+        {
+            AddCaption(L.T("caption.auto"));
+            var c = AddRow(L.T("auto.reminder"), L.T("auto.reminder.sub"), null, delegate { ToggleAdminTask(App.CleanupTask, "cleanup", "auto.reminder"); });
+            c.Seg = tasks[App.CleanupTask] ? 1 : 0;
+            c.Enabled = !busy;
+            var u = AddRow(L.T("auto.silent"), L.T("auto.silent.sub"), null, delegate { ToggleAdminTask(App.UpdateTask, "updates", "auto.silent"); });
+            u.Seg = tasks[App.UpdateTask] ? 1 : 0;
+            u.Enabled = !busy;
+            AddRow(L.T("auto.github"), L.T("auto.github.sub"), L.T("upd.mode." + Updater.Mode), delegate { CycleUpdateMode(); });
+            AddNote(L.T("auto.note"), Theme.S(14));
+            AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        void BuildRules()
+        {
+            AddCaption(L.T("caption.rules"));
+            AddNote(L.T("rules.intro"), Theme.S(12));
+            var rules = Rules.Load();
+            foreach (string key in Rules.Keys)
+            {
+                string k = key;
+                var list = rules[k];
+                Row r = null;
+                r = AddRow(L.T("rule." + k), list.Count > 0 ? string.Join(", ", list.ToArray()) : L.T("rules.nonet"),
+                    L.T("rules.choose"), delegate { OpenNetworks(k, r); });
+            }
+            y += Theme.S(6);
+            AddRow(L.T("back"), null, "[Esc]", delegate { ShowView("settings"); });
+        }
+
+        // --- actions ------------------------------------------------------------------------
+        void ToggleFocus()
+        {
+            bool? r = Sound.Toggle();
+            lastMute = r;
+            UpdateFocusRow();
+            if (r == true) ShowMessage(L.T("msg.focus.on"));
+            else if (r == false) ShowMessage(L.T("msg.focus.off"));
+        }
+
+        void StartCheck()
+        {
+            try { App.RunVisible("Check.ps1", ""); ShowMessage(L.T("msg.check")); }
+            catch (Exception ex) { App.Log("check", ex); ShowMessage(L.T("msg.failed")); }
+        }
+
+        void StartCleanup(bool auto)
+        {
+            try
+            {
+                App.RunHidden("Clean-CDrive.ps1", auto ? "-Auto" : "");
+                ShowView("main");
+                ShowMessage(L.T("msg.cleanup"));
+            }
+            catch (Exception ex) { App.Log("cleanup", ex); ShowMessage(L.T("msg.failed")); }
+        }
+
+        void ToggleHotkey()
+        {
+            try
+            {
+                bool on = !Hotkey.Installed;
+                Hotkey.Set(on);
+                ShowMessage(L.T(on ? "msg.hotkey.on" : "msg.hotkey.off"));
+            }
+            catch (Exception ex) { App.Log("hotkey", ex); ShowMessage(L.T("msg.failed")); }
+            Rebuild();
+        }
+
+        void ToggleLanguage()
+        {
+            string code = L.Code == "en" ? "de" : "en";
+            Settings.Set("lang", code);
+            L.Load(code);
+            if (Hotkey.Installed) { try { Hotkey.Set(true); } catch { } }   // shortcut name in the new language
+            ApplyTheme();
+            ShowMessage(null);
+            Rebuild();
+        }
+
+        void CycleUpdateMode()
+        {
+            string next = Updater.Mode == "notify" ? "auto" : Updater.Mode == "auto" ? "off" : "notify";
+            Settings.Set("update", next);
+            SyncBackground();
+            Rebuild();
+        }
+
+        void ReadTasks()
+        {
+            tasks[App.CleanupTask] = Tasks.Exists(App.CleanupTask);
+            tasks[App.UpdateTask] = Tasks.Exists(App.UpdateTask);
+        }
+
+        void ToggleAdminTask(string task, string what, string labelKey)
+        {
+            if (busy) return;
+            bool on = !tasks[task];
+            string actions = (on ? "install-" : "remove-") + what;
+            busy = true;
+            ShowMessage(L.T("msg.admin"));
+            Rebuild();
+            var t = new Thread(delegate()
+            {
+                string result;
+                try
+                {
+                    var psi = new ProcessStartInfo(App.PsExe, "-NoProfile -ExecutionPolicy Bypass -File \"" +
+                        App.InDir("Admin.ps1") + "\" -Actions " + actions);
+                    psi.Verb = "runas";
+                    psi.UseShellExecute = true;
+                    psi.WindowStyle = ProcessWindowStyle.Hidden;
+                    Process p = Process.Start(psi);
+                    p.WaitForExit();
+                    bool ok = Tasks.Exists(task) == on;
+                    result = ok ? L.F(on ? "msg.task.on" : "msg.task.off", L.T(labelKey)) : L.T("msg.failed");
+                }
+                catch (Win32Exception) { result = L.T("msg.declined"); }
+                catch (Exception ex) { App.Log("admin", ex); result = L.T("msg.failed"); }
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    busy = false;
+                    ReadTasks();
+                    ShowMessage(result);
+                    Rebuild();
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void OpenNetworks(string key, Row row)
+        {
+            Rectangle r = row.RectangleToScreen(row.ClientRectangle);
+            var popup = new NetworkPopup(key, r);
+            popup.FormClosed += delegate
+            {
+                if (!popup.Changed) return;
+                SyncBackground();
+                ShowMessage(L.T("msg.rules.saved"));
+                Rebuild();
+            };
+            popup.Show(this);
+        }
+
+        // registers / removes the background tasks and applies the Wi-Fi rules now - without waiting
+        void SyncBackground()
+        {
+            try { App.RunHidden("Background.ps1", "-Sync -Apply"); }
+            catch (Exception ex) { App.Log("sync", ex); }
+        }
+
+        string LastCleanupText()
+        {
+            try
+            {
+                string s = File.ReadAllText(Path.Combine(App.SecureDir, "last-cleanup.txt")).Trim();
+                DateTime d = DateTime.Parse(s, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime();
+                int days = (int)Math.Floor((DateTime.Now - d).TotalDays);
+                string date = d.ToString(L.Code == "en" ? "MMM d" : "d. MMM",
+                    System.Globalization.CultureInfo.GetCultureInfo(L.Code == "en" ? "en-US" : "de-DE"));
+                if (days <= 0) return L.F("time.today", date);
+                if (days == 1) return L.F("time.yesterday", date);
+                return L.F("time.days", days, date);
+            }
+            catch { return L.T("time.never"); }
+        }
+
+        // --- updates -----------------------------------------------------------------------------
+        void CheckForUpdateInBackground()
+        {
+            if (Updater.Mode == "off") return;
+            var t = new Thread(delegate()
+            {
+                string v = null;
+                try { v = Updater.CheckDaily(); } catch { }
+                if (v == null) return;
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        ShowMessage(L.F("msg.update", v), delegate { InstallUpdate(); });
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void InstallUpdate()
+        {
+            ShowMessage(L.T("msg.update.loading"));
+            var t = new Thread(delegate()
+            {
+                try
+                {
+                    Updater.Install();
+                    BeginInvoke((MethodInvoker)delegate { Close(); });
+                }
+                catch (Exception ex)
+                {
+                    App.Log("update", ex);
+                    try { BeginInvoke((MethodInvoker)delegate { ShowMessage(L.T("msg.update.failed")); }); } catch { }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // --- keyboard ------------------------------------------------------------------------------
+        void OnKey(object sender, KeyEventArgs e)
+        {
+            Keys k = e.KeyCode;
+            string key = null;
+            if (k >= Keys.D0 && k <= Keys.D9) key = ((int)(k - Keys.D0)).ToString();
+            else if (k >= Keys.NumPad0 && k <= Keys.NumPad9) key = ((int)(k - Keys.NumPad0)).ToString();
+            else if (k == Keys.Escape) key = "esc";
+            else if (k >= Keys.A && k <= Keys.Z) key = k.ToString().ToLower();
+            if (key == null) return;
+
+            bool handled = true;
+            switch (view)
+            {
+                case "main":
+                    if (key == "1") ToggleFocus();
+                    else if (key == "2") StartCheck();
+                    else if (key == "3") { ShowMessage(null); ShowView("cleanup"); }
+                    else if (key == "4") { ShowMessage(null); ShowView("settings"); }
+                    else if (key == "t") ToggleTheme();
+                    else if (key == "0" || key == "esc") Close();
+                    else handled = false;
+                    break;
+                case "cleanup":
+                    if (key == "a") StartCleanup(true);
+                    else if (key == "s") StartCleanup(false);
+                    else if (key == "0" || key == "esc") ShowView("main");
+                    else handled = false;
+                    break;
+                case "settings":
+                    if (key == "1") ToggleHotkey();
+                    else if (key == "2") { ShowMessage(null); ShowView("rules"); }
+                    else if (key == "3") { ShowMessage(null); ShowView("auto"); }
+                    else if (key == "4") ToggleLanguage();
+                    else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
+                    else handled = false;
+                    break;
+                default:   // rules, auto
+                    if (key == "0" || key == "esc") { ShowMessage(null); ShowView("settings"); }
+                    else handled = false;
+                    break;
+            }
+            if (handled) { e.Handled = true; e.SuppressKeyPress = true; }
+        }
+    }
+
+    // ==========================================================================
+    // Start
+    // ==========================================================================
+    static class Program
+    {
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            string mode = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+
+            // --run <script> [args]: start a script without a window (background tasks)
+            if (mode == "--run")
+            {
+                if (args.Length < 2) return 2;
+                var rest = new StringBuilder();
+                for (int i = 2; i < args.Length; i++)
+                    rest.Append(args[i].IndexOf(' ') >= 0 ? " \"" + args[i].Replace("\"", "") + "\"" : " " + args[i]);
+                try { App.RunHidden(args[1], rest.ToString()); return 0; } catch { return 1; }
+            }
+
+            try { SetProcessDPIAware(); } catch { }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
+            L.Load(Settings.Get("lang", "de"));
+            Theme.Load();
+
+            if (mode == "--toggle")
+            {
+                bool? r = Sound.Toggle();
+                string title = r == null ? L.T("focus.title") : L.T(r == true ? "notice.focus.on" : "notice.focus.off");
+                string text = r == null ? L.T("focus.nodevice") : L.T(r == true ? "focus.muted" : "focus.on");
+                Application.Run(new Notice(title, text, 1400, null));
+                return 0;
+            }
+
+            // --notice "title" "text": small notice in the app's look (used by background scripts)
+            if (mode == "--notice")
+            {
+                Application.Run(new Notice(args.Length > 1 ? args[1] : App.Name, args.Length > 2 ? args[2] : "", 5000, null));
+                return 0;
+            }
+
+            if (mode == "--hotkey")
+            {
+                try { Hotkey.Set(args.Length > 1 && args[1] == "on"); return 0; }
+                catch (Exception ex) { App.Log("hotkey", ex); return 1; }
+            }
+
+            if (mode == "--check-update")
+            {
+                string v = null;
+                try { v = Updater.CheckDaily(); } catch (Exception ex) { App.Log("update-check", ex); }
+                if (v == null) return 0;
+                if (Updater.Mode == "auto")
+                {
+                    try { Updater.Install(); } catch (Exception ex) { App.Log("update", ex); }
+                    return 0;
+                }
+                Application.Run(new Notice(App.Name, L.F("msg.update", v), 12000,
+                    delegate { try { Process.Start(App.Exe); } catch { } }));
+                return 0;
+            }
+
+            // window: only one at a time - a second start brings the open one to the front
+            bool created;
+            using (var mutex = new Mutex(true, "Local\\loaleoPCTool", out created))
+            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoPCTool.show"))
+            {
+                if (!created) { signal.Set(); return 0; }
+                var form = new MainForm();
+                var listener = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        signal.WaitOne();
+                        try
+                        {
+                            form.BeginInvoke((MethodInvoker)delegate
+                            {
+                                if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+                                form.Activate();
+                            });
+                        }
+                        catch { return; }
+                    }
+                });
+                listener.IsBackground = true;
+                listener.Start();
+                Application.Run(form);
+                GC.KeepAlive(mutex);
+            }
+            return 0;
+        }
+    }
+}

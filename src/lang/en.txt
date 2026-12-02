@@ -1,0 +1,278 @@
+# loaleo PC Tool - English
+# Format: key=text   {0} {1} ... are replaced, \n = new line
+
+# --- App: general
+quit=Quit
+back=Back
+seg.on=ON
+seg.off=OFF
+theme.light=Light
+theme.dark=Dark
+caption.status=STATUS
+caption.actions=ACTIONS
+caption.cleanup=CLEAN UP C:
+caption.settings=SETTINGS
+caption.auto=AUTOMATION
+caption.rules=WI-FI RULES
+
+# --- App: main view
+focus.title=Focus mode
+focus.on=Sound is on
+focus.muted=Sound is muted
+focus.nodevice=No audio device found
+focus.key=Ctrl+Alt+M
+status.drive=Drive C:
+status.free={0} GB free · {1} %
+status.unknown=unknown
+status.cleanup=Last cleanup
+act.check=PC check & updates
+act.cleanup=Clean up C:
+act.settings=Settings
+time.today=Today, {0}
+time.yesterday=Yesterday, {0}
+time.days={0} days ago, {1}
+time.never=Never
+
+# --- App: clean up
+cleanup.last=Last cleanup: {0}
+cleanup.auto=Automatic
+cleanup.auto.sub=One confirmation, then everything runs on its own
+cleanup.steps=Step by step
+cleanup.steps.sub=Asks before every step
+cleanup.note=Runs in its own window after an admin prompt. Close browsers and Spotify first.
+
+# --- App: settings
+set.hotkey=Ctrl+Alt+M
+set.hotkey.sub=Focus mode on/off from anywhere
+set.rules=Wi-Fi rules
+set.rules.sub=Actions for chosen Wi-Fi networks
+set.rules.active={0} active
+set.off=Off
+set.auto=Automation
+set.auto.sub=Reminder, app updates, program updates
+set.lang=Language
+set.lang.sub=German or English
+set.uninstall=Uninstall: Windows Settings > Apps > loaleo PC Tool
+auto.reminder=Monthly cleanup reminder
+auto.reminder.sub=Asks every 28 days
+auto.silent=Silent app updates
+auto.silent.sub=No admin prompt per app
+auto.github=Updates for loaleo PC Tool
+auto.github.sub=New versions from GitHub
+auto.note=The reminder and silent app updates need admin rights once when you switch them.
+upd.mode.auto=Automatic
+upd.mode.notify=Notify me
+upd.mode.off=Off
+
+# --- App: Wi-Fi rules
+rules.intro=Choose networks for each action. It runs when you connect and is undone when you leave.
+rules.choose=Choose
+rules.nonet=No networks
+rules.none=No Wi-Fi networks yet. Connect to a network once, then it appears here.
+rule.mute=Mute sound
+rule.volume=Volume to 25 %
+rule.btoff=Bluetooth off
+rule.bton=Bluetooth on
+rule.mute.short=sound muted
+rule.volume.short=volume 25 %
+rule.btoff.short=Bluetooth off
+rule.bton.short=Bluetooth on
+
+# --- App: messages
+msg.focus.on=Focus mode on – sound is muted.
+msg.focus.off=Focus mode off – sound is on.
+msg.check=The PC check is running in its own window.
+msg.cleanup=The cleanup is starting in its own window.
+msg.hotkey.on=Ctrl+Alt+M is on.
+msg.hotkey.off=Ctrl+Alt+M is off.
+msg.admin=One moment …
+msg.task.on={0}: on.
+msg.task.off={0}: off.
+msg.declined=Admin prompt declined – nothing was changed.
+msg.failed=That didn't work. Details are in the error log.
+msg.rules.saved=Wi-Fi rules saved.
+msg.update=Update {0} available
+msg.open=Install
+msg.update.loading=Downloading the update …
+msg.update.failed=Update failed. Please try again later.
+upd.none=No update found.
+notice.focus.on=Focus mode on
+notice.focus.off=Focus mode off
+hotkey.desc=loaleo PC Tool: focus mode on/off
+
+# --- Background (Wi-Fi rules)
+bg.title=Wi-Fi rules
+bg.applied=On: {0}
+bg.undone=Undone: {0}
+
+# --- Keys
+key.yes=Y
+key.no=N
+
+# --- PC check
+chk.title=PC check
+chk.free=Free space C:
+chk.free.value={0} GB ({1} %)
+chk.free.hint=Run "Clean up C:"
+chk.disk=Disk
+chk.disk.ok=healthy
+chk.disk.bad={0} – back up your data!
+chk.ram=Memory
+chk.ram.value={0} % of {1} GB in use
+chk.restart=Last restart
+chk.restart.value={0} days ago
+chk.restart.hint=Choose "Restart" – "Shut down" doesn't count because of fast startup
+chk.pending=Restart pending
+chk.pending.value=Updates are waiting for a restart
+chk.battery=Battery level
+chk.health=Battery health
+chk.health.value={0} % of original capacity
+chk.health.cycles={0} % of original capacity, {1} cycles
+chk.health.hint=The battery is clearly worn – consider replacing it
+chk.unreadable=could not be read
+chk.av=Antivirus
+chk.av.off=real-time protection is OFF
+chk.av.old=on, but definitions are {0} days old
+chk.av.ok=Defender on & up to date
+chk.av.unknown=status unavailable (other antivirus?)
+chk.startup=Startup apps
+chk.startup.hint=Task Manager > Startup apps: turn off what you don't need
+chk.wu.searching=Checking for Windows updates (can take about a minute) …
+chk.wu.ok=up to date
+chk.wu.count={0} update(s) available
+chk.wu.failed=search failed
+chk.apps=App updates
+chk.apps.searching=Checking for app updates (winget) …
+chk.apps.silent=Install all app updates now? (silent, no admin prompts)
+chk.apps.running=App updates are running in their own window.
+chk.apps.failed=Could not start the silent updates: {0}
+chk.apps.prompt=Install all app updates now? (some apps may ask for admin rights)
+chk.apps.done=App updates finished.
+chk.apps.tip=Tip: turn on "Silent app updates" in Settings to skip the admin prompts
+chk.apps.nowinget=winget not found (install "App Installer" from the Microsoft Store)
+chk.allgood=All good!
+chk.issues={0} item(s) need attention (yellow/red above).
+chk.open.wu=Open Windows Update
+chk.open.battery=Open detailed battery report
+chk.close=[Any other key] Close
+
+# --- Clean up C:
+cl.title=Clean up C:
+cl.never=never
+cl.reminder=Time to clean up C: (last cleanup: {0}).\n{1} currently has {2} GB free.\n\nYes = clean up now (close browsers and Spotify first)\nNo = later, ask again at the next start\nCancel = skip this time (next reminder in {3} days)
+cl.confirm={0} currently has {1} GB free.\n\nRun the automatic cleanup now?\n(Close browsers and Spotify first.)
+cl.otheruser=Running as "{0}", but "{1}" is signed in. User caches and Storage Sense will apply to the admin account.
+cl.cleaning=Cleaning: {0} ({1}) …
+cl.removed={0} MB removed, {1} locked files skipped
+cl.free=Free space on {0}\ : {1} GB
+cl.phase.done=Phase {0} done. Free now: {1} GB
+cl.phase.skipped=Phase {0} skipped.
+cl.step.done={0} done. Free now: {1} GB
+cl.choice=Choice
+cl.p1=[PHASE 1] Basic cleanup (temp folders, crash dumps)
+cl.p1.ask=Run phase 1? (recommended & safe)
+cl.d.wintemp=Windows temp folder
+cl.d.usertemp=User temp folder
+cl.d.dumps=App crash dumps
+cl.bin.ask=Empty the recycle bin for good? (cannot be undone)
+cl.bin.done=Recycle bin emptied.
+cl.p2=[PHASE 2] Caches (Windows Update, delivery optimization, GPU shaders)
+cl.p2.ask=Clean update & shader caches? (games may stutter briefly on first start)
+cl.wu.stop=Stopping Windows Update & BITS …
+cl.d.wucache=Windows Update download cache
+cl.do=Clearing delivery optimization cache …
+cl.d.shader=shader cache
+cl.p2b=[PHASE 2b] Browser, Spotify & developer caches
+cl.browser.ask=Clear browser caches? (logins/history are kept; browsers must be closed)
+cl.running={0} is still running -> skipped
+cl.spotify.ask=Clear the Spotify cache? (Spotify must be closed; offline downloads may need to reload)
+cl.dev.ask=Clear pip/npm package caches?
+cl.p3=[PHASE 3] Windows Disk Cleanup & WinSxS component store
+cl.cleanmgr.ask=Start the extended Windows Disk Cleanup (cleanmgr)?
+cl.winold.found=Info: Windows.old (previous Windows installation) found.
+cl.winold.ask=Delete Windows.old too? (NO way back to the previous Windows version)
+cl.cleanmgr.running=cleanmgr is running (can take 5-20 minutes) …
+cl.dism.ask=Clean up the WinSxS component store with DISM? (safe, takes a few minutes)
+cl.resetbase.ask=Also /ResetBase? (saves more, but installed updates can NO longer be uninstalled)
+cl.p4=[PHASE 4] Hibernation & restore points
+cl.hiber.info=Info: hiberfil.sys uses {0} GB.
+cl.hiber.o=[O] Off      - saves all of it, BUT fast startup & hibernate are gone (sleep stays)
+cl.hiber.r=[R] Reduced  - saves about half, fast startup stays, hibernate is gone
+cl.hiber.n=[N] No change (recommended for laptops you close often)
+cl.hiber.off=Hibernation turned off.
+cl.hiber.reduced=hiberfil.sys reduced.
+cl.restore.info=Current restore point storage:
+cl.restore.ask=Delete ALL restore points and create a fresh one?
+cl.restore.deleted=Restore points deleted.
+cl.restore.created=New restore point created.
+cl.restore.failed=Could not create a new restore point (system protection for {0} turned off?).
+cl.limit.ask=Limit restore point storage to max. 5 % of {0} from now on?
+cl.limit.done=Limit set.
+cl.limit.failed=Could not set the limit (system protection may be turned off).
+cl.p5=[PHASE 5] Long-term automation & overview
+cl.ss.ask=Turn on weekly Storage Sense? (Downloads are never touched)
+cl.ss.done=Storage Sense configured (for account: {0}).
+cl.large.ask=List the 15 largest files (> 500 MB) in your user folder?
+cl.large.searching=Searching {0} (please wait) …
+cl.large.title=Largest local files:
+cl.large.none=No files over 500 MB found.
+cl.sum.title=CLEANUP COMPLETE
+cl.sum.before=Free before : {0} GB
+cl.sum.after=Free after  : {0} GB
+cl.sum.freed=Freed       : {0} GB
+cl.sum.box=Cleanup complete!\n\nFree before: {0} GB\nFree after: {1} GB\nFreed: {2} GB
+cl.enter=Press ENTER to close
+
+# --- App updates
+upd.title=App updates
+upd.nowinget=winget was not found. Install "App Installer" from the Microsoft Store.
+upd.done=All app updates finished.
+upd.warn=Finished with warnings (code {0}) – some apps may need to be updated manually.
+upd.closing=This window closes in 15 seconds (or press any key).
+
+# --- Setup
+setup.title.install={0} {1} – SETUP
+setup.title.update={0} {1} – UPDATE
+setup.f.focus=Focus mode      mute / unmute, optional Ctrl+Alt+M
+setup.f.rules=Wi-Fi rules     sound, volume or Bluetooth per Wi-Fi network
+setup.f.check=PC check        battery, storage, antivirus, Windows & app updates
+setup.f.cleanup=Clean up C:     automatic or step by step
+setup.folder=Folder: {0}
+setup.ask.install=Install now?
+setup.ask.update=Update now?
+setup.ask.desktop=Desktop icon?
+setup.ask.hotkey=Ctrl+Alt+M for focus mode?
+setup.ask.reminder=Monthly cleanup reminder?
+setup.ask.silent=Silent app updates (no admin prompt for every app)?
+setup.ask.updates=Updates for loaleo PC Tool:  [1] automatic  [2] notify me  [3] off
+setup.ask.delete=Delete the downloaded ZIP file and the extracted folder afterwards?
+setup.ask.start=Start {0} now?
+setup.s.files=Program files copied
+setup.s.built=App built (fast & light)
+setup.s.links1=Start menu icon created
+setup.s.links2=Start menu & desktop icon created
+setup.s.listed=Listed under Windows Settings > Apps
+setup.s.hotkey=Ctrl+Alt+M set up
+setup.s.hotkeyfail=Ctrl+Alt+M not set up (try again later in Settings)
+setup.s.nohotkey=Ctrl+Alt+M not set up
+setup.s.background=Wi-Fi rules & update check ready
+setup.s.reminder=Monthly cleanup reminder set up
+setup.s.reminderfail=Cleanup reminder not set up (admin prompt declined?)
+setup.s.noreminder=No cleanup reminder
+setup.s.silent=Silent app updates set up
+setup.s.silentfail=Silent app updates not set up (admin prompt declined?)
+setup.s.nosilent=No silent app updates
+setup.adminprompt=(admin prompt for the reminder / silent updates)
+setup.failed=Setup failed: {0}
+setup.done=Done! {0} is in the Start menu.
+setup.deleting=The download will be deleted in a moment.
+setup.anykey=Press any key to close …
+setup.linkdesc=Focus mode, Wi-Fi rules, PC check & updates, Clean up C:
+setup.uninstall.title=loaleo PC Tool – UNINSTALL
+setup.uninstall.ask=Remove loaleo PC Tool completely?
+setup.removed.user=Ctrl+Alt+M, Wi-Fi rules & update check removed
+setup.removed.admin=Reminder, silent updates & admin-only folder removed
+setup.removed.adminfail=Not removed: reminder / silent update tasks and {0}
+setup.removed.files=Program files removed
+setup.removed.folderfail=Folder could not be fully deleted: {0}
+setup.uninstalled=loaleo PC Tool has been uninstalled.

@@ -1,0 +1,7 @@
+# Keep Windows line endings and the UTF-8 BOM exactly as committed
+*.ps1 -text
+*.cmd -text
+*.cs  -text
+*.txt -text
+*.ico binary
+*.png binary
