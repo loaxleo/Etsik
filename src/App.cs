@@ -415,6 +415,53 @@ namespace Loaleo
     }
 
     // ==========================================================================
+    // winget (Microsoft App Installer) - needed for silent app updates
+    // ==========================================================================
+    static class Winget
+    {
+        public static bool Installed()
+        {
+            try
+            {
+                string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
+                if (File.Exists(apps)) return true;
+                foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+                {
+                    if (dir.Trim().Length == 0) continue;
+                    try { if (File.Exists(Path.Combine(dir.Trim(), "winget.exe"))) return true; } catch { }
+                }
+            }
+            catch (Exception ex) { App.Log("winget", ex); }
+            return false;
+        }
+
+        // App Installer is often present but not yet registered for this user -> register it (no download)
+        public static bool TryRegister()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(App.PsExe, "-NoProfile -ExecutionPolicy Bypass -Command " +
+                    "\"Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi)) p.WaitForExit(120000);
+            }
+            catch (Exception ex) { App.Log("winget-register", ex); }
+            return Installed();
+        }
+
+        // Microsoft Store page of "App Installer" - the user clicks "Install" there
+        public static void OpenStore()
+        {
+            try { Process.Start("ms-windows-store://pdp/?productid=9NBLGGH4NNS1"); }
+            catch
+            {
+                try { Process.Start("https://apps.microsoft.com/detail/9NBLGGH4NNS1"); } catch (Exception ex) { App.Log("winget-store", ex); }
+            }
+        }
+    }
+
+    // ==========================================================================
     // Updates from GitHub
     // ==========================================================================
     static class Updater
@@ -1143,6 +1190,7 @@ namespace Loaleo
                 case "settings": BuildSettings(); break;
                 case "auto": BuildAutomation(); break;
                 case "rules": BuildRules(); break;
+                case "winget": BuildWinget(); break;
                 default: BuildMain(); break;
             }
             body.ResumeLayout();
@@ -1226,12 +1274,21 @@ namespace Loaleo
             var c = AddRow(L.T("auto.reminder"), L.T("auto.reminder.sub"), null, delegate { ToggleAdminTask(App.CleanupTask, "cleanup", "auto.reminder"); });
             c.Seg = tasks[App.CleanupTask] ? 1 : 0;
             c.Enabled = !busy;
-            var u = AddRow(L.T("auto.silent"), L.T("auto.silent.sub"), null, delegate { ToggleAdminTask(App.UpdateTask, "updates", "auto.silent"); });
+            var u = AddRow(L.T("auto.silent"), L.T("auto.silent.sub"), null, delegate { ToggleSilentUpdates(); });
             u.Seg = tasks[App.UpdateTask] ? 1 : 0;
             u.Enabled = !busy;
             AddRow(L.T("auto.github"), L.T("auto.github.sub"), L.T("upd.mode." + Updater.Mode), delegate { CycleUpdateMode(); });
             AddNote(L.T("auto.note"), Theme.S(14));
             AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        void BuildWinget()
+        {
+            AddCaption(L.T("winget.caption"));
+            AddNote(L.T("winget.why"), Theme.S(14));
+            var r = AddRow(L.T("winget.install"), L.T("winget.install.sub"), "[" + L.T("key.yes") + "]", delegate { InstallWinget(); });
+            r.Enabled = !busy;
+            AddRow(L.T("winget.later"), null, "[Esc]", delegate { ShowMessage(null); ShowView("auto"); });
         }
 
         void BuildRules()
@@ -1313,6 +1370,40 @@ namespace Loaleo
         {
             tasks[App.CleanupTask] = Tasks.Exists(App.CleanupTask);
             tasks[App.UpdateTask] = Tasks.Exists(App.UpdateTask);
+        }
+
+        // silent app updates need winget -> ask first if it is missing
+        void ToggleSilentUpdates()
+        {
+            if (busy) return;
+            if (!tasks[App.UpdateTask] && !Winget.Installed()) { ShowMessage(null); ShowView("winget"); return; }
+            ToggleAdminTask(App.UpdateTask, "updates", "auto.silent");
+        }
+
+        void InstallWinget()
+        {
+            if (busy) return;
+            busy = true;
+            ShowMessage(L.T("msg.winget.working"));
+            Rebuild();
+            var t = new Thread(delegate()
+            {
+                bool ok = Winget.TryRegister();
+                if (!ok) Winget.OpenStore();
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        busy = false;
+                        ShowView("auto");
+                        if (ok) ToggleAdminTask(App.UpdateTask, "updates", "auto.silent");
+                        else ShowMessage(L.T("msg.winget.store"));
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         void ToggleAdminTask(string task, string what, string labelKey)
@@ -1488,6 +1579,11 @@ namespace Loaleo
                     else if (key == "3") { ShowMessage(null); ShowView("auto"); }
                     else if (key == "4") ToggleLanguage();
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
+                    else handled = false;
+                    break;
+                case "winget":
+                    if (key == "j" || key == "y") InstallWinget();
+                    else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("auto"); }
                     else handled = false;
                     break;
                 default:   // rules, auto

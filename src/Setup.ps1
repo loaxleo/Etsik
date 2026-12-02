@@ -59,6 +59,31 @@ function Read-YesNo([string]$Question) {
 
 function Wait-AnyKey { Write-Host ''; Write-Host "  $(T 'setup.anykey')" -ForegroundColor DarkGray; [void][Console]::ReadKey($true) }
 
+function Test-Winget {
+    if (Get-Command winget.exe -ErrorAction SilentlyContinue) { return $true }
+    return (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'))
+}
+
+# Silent app updates need winget (Microsoft App Installer). Ask before installing it.
+function Confirm-Winget {
+    if (Test-Winget) { return $true }
+    Write-Host ''
+    Write-Host "  $(T 'winget.title')" -ForegroundColor White
+    Write-Host "  $(T 'winget.why')" -ForegroundColor Gray
+    if (-not (Read-YesNo (T 'setup.ask.winget'))) { Write-Host "  $(T 'setup.winget.no')" -ForegroundColor DarkGray; return $false }
+    # often already on the PC but not registered for this user -> no download needed
+    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop } catch { }
+    if (-not (Test-Winget)) {
+        Write-Host "  $(T 'setup.winget.store')" -ForegroundColor Gray
+        try { Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1' } catch { Start-Process 'https://apps.microsoft.com/detail/9NBLGGH4NNS1' }
+        Write-Host "  $(T 'setup.winget.wait')" -ForegroundColor DarkGray
+        [void][Console]::ReadKey($true)
+    }
+    if (Test-Winget) { Write-Host "  $(T 'setup.winget.ok')" -ForegroundColor Gray; return $true }
+    Write-Host "  $(T 'setup.winget.no')" -ForegroundColor DarkGray
+    return $false
+}
+
 function Test-TaskExists([string]$Name) { return [bool](Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
 
 function Stop-RunningApp {
@@ -205,6 +230,7 @@ if ($Update) {
     $wantHotkey   = Read-YesNo (T 'setup.ask.hotkey')
     $wantSchedule = Read-YesNo (T 'setup.ask.reminder')
     $wantUpdates  = Read-YesNo (T 'setup.ask.silent')
+    if ($wantUpdates) { $wantUpdates = Confirm-Winget }
     $m = Read-Key (T 'setup.ask.updates') @('1', '2', '3')
     $updateMode   = @{ '1' = 'auto'; '2' = 'notify'; '3' = 'off' }[$m]
     $download     = Get-DownloadToDelete
