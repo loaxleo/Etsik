@@ -1,0 +1,36 @@
+# Creates the GitHub release (tag vX.Y.Z) automatically when the version in src/App.cs changes.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/App.cs', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: |
+          v=$(grep -oP 'public const string Version = "\K[0-9.]+' src/App.cs)
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Create release if it does not exist yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Release v$V already exists."
+            exit 0
+          fi
+          git log -1 --format=%B | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > notes.txt
+          gh release create "v$V" --title "v$V" --notes-file notes.txt --target "$GITHUB_SHA"
