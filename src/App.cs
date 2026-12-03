@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("4.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.3.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "4.2";
+        public const string Version = "4.3";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -304,7 +304,7 @@ namespace Loaleo
     // ==========================================================================
     static class Rules
     {
-        public static readonly string[] Keys = { "mute", "volume", "btoff", "bton" };
+        public static readonly string[] Keys = { "mute", "volume", "saver", "btoff", "bton" };
         static string FilePath { get { return App.InState("wifi-rules.txt"); } }
 
         public static Dictionary<string, List<string>> Load()
@@ -746,6 +746,47 @@ namespace Loaleo
             }
             catch { }
             return fallback;
+        }
+    }
+
+    // ==========================================================================
+    // Quiet hints on the main screen (at most one, only when it matters)
+    // ==========================================================================
+    static class Hints
+    {
+        [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+
+        public static bool RestartPending()
+        {
+            try
+            {
+                RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                using (RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                {
+                    foreach (string k in new[] {
+                        @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
+                        @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending" })
+                        using (RegistryKey key = hklm.OpenSubKey(k)) if (key != null) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static int DaysSinceStart()
+        {
+            try { return (int)(GetTickCount64() / 86400000UL); } catch { return 0; }
+        }
+
+        // text of the most important hint, or null; cleanup = the hint leads to "Clean up C:"
+        public static string Current(double freeGb, float used, out bool cleanup)
+        {
+            cleanup = false;
+            if (RestartPending()) return L.T("hint.restart.updates");
+            if (freeGb > 0 && (freeGb < 10 || used > 0.9f)) { cleanup = true; return L.F("hint.drive", freeGb.ToString("0.0")); }
+            int days = DaysSinceStart();
+            if (days >= 7) return L.F("hint.uptime", days);
+            return null;
         }
     }
 
@@ -1614,17 +1655,28 @@ namespace Loaleo
             lastMute = Sound.Muted;
             UpdateFocusRow();
 
-            AddCaption(L.T("caption.status"));
+            var statusCaption = new TextLine();
+            statusCaption.Caption = true;
+            statusCaption.LeftText = L.T("caption.status");
+            Add(statusCaption, statusCaption.NeededHeight(body.ClientSize.Width), Theme.S(6));
             float used = 0;
+            double freeGb = 0;
             string drive = L.T("status.unknown");
             try
             {
                 var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
-                double freeGb = d.AvailableFreeSpace / 1073741824.0;
+                freeGb = d.AvailableFreeSpace / 1073741824.0;
                 used = 1f - (float)d.AvailableFreeSpace / d.TotalSize;
                 drive = L.F("status.free", freeGb.ToString("0.0"), Math.Round((1 - used) * 100));
             }
             catch { }
+            bool toCleanup;
+            statusCaption.RightText = Hints.Current(freeGb, used, out toCleanup);
+            if (toCleanup)
+            {
+                statusCaption.Cursor = Cursors.Hand;
+                statusCaption.Click += delegate { ShowMessage(null); ShowView("cleanup"); };
+            }
             AddLine(L.T("status.drive"), drive, Theme.S(8));
             var bar = new Bar();
             bar.Used = used;
@@ -1681,7 +1733,7 @@ namespace Loaleo
             hk.Seg = Hotkey.Installed ? 1 : 0;
             int n = Rules.ActiveCount();
             AddRow(L.T("set.rules"), L.T("set.rules.sub"), n > 0 ? L.F("set.rules.active", n) : L.T("set.off"),
-                delegate { ShowMessage(null); ShowView("rules"); });
+                delegate { ShowMessage(L.T("rules.intro")); ShowView("rules"); });
             AddRow(L.T("set.auto"), L.T("set.auto.sub"), null, delegate { ShowMessage(null); ShowView("auto"); });
             AddRow(L.T("set.lang"), L.T("set.lang.sub"), L.Code == "en" ? "English" : "Deutsch", delegate { ToggleLanguage(); });
             y += Theme.S(6);
@@ -1928,7 +1980,6 @@ namespace Loaleo
         void BuildRules()
         {
             AddCaption(L.T("caption.rules"));
-            AddNote(L.T("rules.intro"), Theme.S(12));
             var rules = Rules.Load();
             foreach (string key in Rules.Keys)
             {
@@ -2213,7 +2264,7 @@ namespace Loaleo
                     break;
                 case "settings":
                     if (key == "1") ToggleHotkey();
-                    else if (key == "2") { ShowMessage(null); ShowView("rules"); }
+                    else if (key == "2") { ShowMessage(L.T("rules.intro")); ShowView("rules"); }
                     else if (key == "3") { ShowMessage(null); ShowView("auto"); }
                     else if (key == "4") ToggleLanguage();
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }

@@ -65,7 +65,7 @@ upd.mode.notify=Benachrichtigen
 upd.mode.off=Aus
 
 # --- App: WLAN-Regeln
-rules.intro=Wähle WLANs für jede Aktion. Sie läuft beim Verbinden und wird beim Trennen rückgängig gemacht.
+rules.intro=Beim Verbinden aktiv, beim Trennen rückgängig.
 rules.choose=Wählen
 rules.nonet=Keine WLANs
 rules.none=Noch keine WLANs bekannt. Verbinde dich einmal mit einem Netz, dann erscheint es hier.
@@ -324,3 +324,8 @@ startup.all=Alle Konten · Admin-Bestätigung
 startup.more=Weitere Programme
 msg.startup.on={0}: Autostart an.
 msg.startup.off={0}: Autostart aus, nichts gelöscht.
+rule.saver=Energiesparmodus (Akku)
+rule.saver.short=Energiesparen
+hint.restart.updates=Neustart nötig für Updates
+hint.drive=C: fast voll – aufräumen ›
+hint.uptime={0} Tage ohne Neustart

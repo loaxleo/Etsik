@@ -18,7 +18,7 @@ $ErrorLog     = Join-Path $StateDir 'error.log'
 $RulesTask    = 'loaleo PC Tool - Wi-Fi rules'
 $CheckTask    = 'loaleo PC Tool - Update check'
 $OldTasks     = @('loaleo PC Tool - Campus Wi-Fi')
-$RuleKeys     = @('mute', 'volume', 'btoff', 'bton')
+$RuleKeys     = @('mute', 'volume', 'saver', 'btoff', 'bton')
 New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
 
 function Write-ErrorLog([string]$Where, $Err) {
@@ -149,6 +149,19 @@ function Set-BluetoothOn([bool]$On) {
     [void](Wait-WinRt ($r.SetStateAsync($target)) ([Windows.Devices.Radios.RadioAccessStatus]))
 }
 
+# Energy saver: Windows turns it on below a battery level. 100 % = always on battery power.
+function Get-SaverThreshold {
+    $out = (& powercfg.exe /q SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 2>$null) -join "`n"
+    $hex = @([regex]::Matches($out, '0x([0-9a-fA-F]{8})') | ForEach-Object { $_.Groups[1].Value })
+    if ($hex.Count -lt 2) { return $null }
+    return [Convert]::ToInt32($hex[-1], 16)   # last value = on battery (DC)
+}
+
+function Set-SaverThreshold([int]$Value) {
+    & powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD $Value | Out-Null
+    & powercfg.exe /setactive SCHEME_CURRENT | Out-Null
+}
+
 # ------------------------------------------------------------------------------
 # -Apply: run / undo the rules for the networks connected right now
 # ------------------------------------------------------------------------------
@@ -174,6 +187,7 @@ function Invoke-Rules {
                 switch ($key) {
                     'mute'   { $prev = Get-MuteState; if ($null -ne $prev) { [LoaleoAudio]::Mute = $true } }
                     'volume' { $prev = ([double][LoaleoAudio]::Volume).ToString($inv); [LoaleoAudio]::Volume = 0.25 }
+                    'saver'  { $prev = Get-SaverThreshold; if ($null -ne $prev) { Set-SaverThreshold 100 } }
                     'btoff'  { $prev = Get-BluetoothOn; if ($null -ne $prev) { Set-BluetoothOn $false } }
                     'bton'   { $prev = Get-BluetoothOn; if ($null -ne $prev) { Set-BluetoothOn $true } }
                 }
@@ -190,6 +204,10 @@ function Invoke-Rules {
                         $v = 0.0
                         if ([double]::TryParse($prev, [Globalization.NumberStyles]::Float, $inv, [ref]$v) -and
                             [math]::Abs([LoaleoAudio]::Volume - 0.25) -lt 0.02) { [LoaleoAudio]::Volume = [float]$v }
+                    }
+                    'saver'  {
+                        $v = 0
+                        if ([int]::TryParse($prev, [ref]$v) -and $v -ne 100 -and (Get-SaverThreshold) -eq 100) { Set-SaverThreshold $v }
                     }
                     'btoff'  { if ($prev -eq 'True'  -and (Get-BluetoothOn) -eq $false) { Set-BluetoothOn $true } }
                     'bton'   { if ($prev -eq 'False' -and (Get-BluetoothOn) -eq $true)  { Set-BluetoothOn $false } }

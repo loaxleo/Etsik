@@ -65,7 +65,7 @@ upd.mode.notify=Notify me
 upd.mode.off=Off
 
 # --- App: Wi-Fi rules
-rules.intro=Choose networks for each action. It runs when you connect and is undone when you leave.
+rules.intro=On when you connect, undone when you leave.
 rules.choose=Choose
 rules.nonet=No networks
 rules.none=No Wi-Fi networks yet. Connect to a network once, then it appears here.
@@ -324,3 +324,8 @@ startup.all=All accounts · admin approval
 startup.more=More programs
 msg.startup.on={0}: startup on.
 msg.startup.off={0}: startup off, nothing deleted.
+rule.saver=Energy saver (battery)
+rule.saver.short=Energy saver
+hint.restart.updates=Restart needed for updates
+hint.drive=C: almost full – clean up ›
+hint.uptime={0} days without restart
