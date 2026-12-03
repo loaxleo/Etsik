@@ -313,3 +313,14 @@ bat.note=100 % = Kapazität im Neuzustand. Unter etwa 80 % hält der Akku spürb
 bat.report=Vollständiger Bericht
 bat.report.sub=Windows-Akkubericht im Browser
 msg.bat.report=Bericht wird erstellt …
+status.startup=Autostart
+startup.summary={0} von {1} aktiv
+startup.none.short=leer
+caption.startup=AUTOSTART
+startup.page={0} / {1}
+startup.none=Keine Programme im Autostart.
+startup.me=Nur dein Konto
+startup.all=Alle Konten · Admin-Bestätigung
+startup.more=Weitere Programme
+msg.startup.on={0}: Autostart an.
+msg.startup.off={0}: Autostart aus, nichts gelöscht.

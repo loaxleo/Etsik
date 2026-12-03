@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("4.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.2.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "4.1";
+        public const string Version = "4.2";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -585,6 +585,167 @@ namespace Loaleo
             string t = Text(n, name);
             double v;
             return t != null && double.TryParse(t.Trim(), System.Globalization.NumberStyles.Float, Inv, out v) ? v : 0;
+        }
+    }
+
+    // ==========================================================================
+    // Autostart: same places and on/off switch as the Task Manager (nothing is deleted)
+    // ==========================================================================
+    class StartupItem
+    {
+        public string Name, Display, Location, Target, Command;
+        public bool System, Enabled;
+    }
+
+    static class Startup
+    {
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
+
+        // locations that need admin rights
+        public static bool IsSystem(string loc) { return loc == "hklm-run" || loc == "hklm-run32" || loc == "common-folder"; }
+
+        static RegistryKey Hklm(bool wow32)
+        {
+            return RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,
+                wow32 ? RegistryView.Registry32 : (Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default));
+        }
+
+        // where Windows keeps the on/off state for a location
+        static RegistryKey ApprovedKey(string loc, bool write)
+        {
+            bool sys = IsSystem(loc);
+            string sub = loc == "hklm-run32" ? "Run32" : (loc == "user-folder" || loc == "common-folder") ? "StartupFolder" : "Run";
+            RegistryKey root = sys ? Hklm(false) : Registry.CurrentUser;
+            return write ? root.CreateSubKey(Approved + sub) : root.OpenSubKey(Approved + sub);
+        }
+
+        public static List<StartupItem> List(bool details)
+        {
+            var list = new List<StartupItem>();
+            try { ReadRun(list, Registry.CurrentUser, "hkcu-run", details); } catch (Exception ex) { App.Log("startup-hkcu", ex); }
+            try { using (RegistryKey k = Hklm(false)) ReadRun(list, k, "hklm-run", details); } catch (Exception ex) { App.Log("startup-hklm", ex); }
+            if (Environment.Is64BitOperatingSystem)
+                try { using (RegistryKey k = Hklm(true)) ReadRun(list, k, "hklm-run32", details); } catch (Exception ex) { App.Log("startup-hklm32", ex); }
+            ReadFolder(list, Environment.GetFolderPath(Environment.SpecialFolder.Startup), "user-folder", details);
+            ReadFolder(list, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "common-folder", details);
+            list.Sort(delegate(StartupItem a, StartupItem b) { return string.Compare(a.Display, b.Display, StringComparison.CurrentCultureIgnoreCase); });
+            return list;
+        }
+
+        static void ReadRun(List<StartupItem> list, RegistryKey root, string loc, bool details)
+        {
+            using (RegistryKey run = root.OpenSubKey(RunKey))
+            {
+                if (run == null) return;
+                foreach (string name in run.GetValueNames())
+                {
+                    if (name.Length == 0) continue;
+                    string cmd = run.GetValue(name) as string;
+                    if (string.IsNullOrEmpty(cmd)) continue;
+                    // the same entry seen through the 32-bit view
+                    if (loc == "hklm-run32" && list.Exists(delegate(StartupItem o) { return o.Location == "hklm-run" && o.Name == name && o.Command == cmd; })) continue;
+                    var it = new StartupItem();
+                    it.Name = name; it.Location = loc; it.System = IsSystem(loc); it.Command = cmd;
+                    it.Target = details ? ExeFromCommand(cmd) : null;
+                    it.Display = details ? Describe(it.Target, name) : name;
+                    it.Enabled = IsEnabled(loc, name);
+                    list.Add(it);
+                }
+            }
+        }
+
+        static void ReadFolder(List<StartupItem> list, string dir, string loc, bool details)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                foreach (string file in Directory.GetFiles(dir))
+                {
+                    string name = Path.GetFileName(file);
+                    if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                    if ((File.GetAttributes(file) & FileAttributes.Hidden) != 0) continue;
+                    var it = new StartupItem();
+                    it.Name = name; it.Location = loc; it.System = IsSystem(loc);
+                    it.Target = details ? LinkTarget(file) : null;
+                    it.Display = details ? Describe(it.Target, Path.GetFileNameWithoutExtension(name)) : name;
+                    it.Enabled = IsEnabled(loc, name);
+                    list.Add(it);
+                }
+            }
+            catch (Exception ex) { App.Log("startup-folder", ex); }
+        }
+
+        // missing value = on; first byte even (02/06) = on, odd (03/07) = off
+        static bool IsEnabled(string loc, string name)
+        {
+            try
+            {
+                using (RegistryKey k = ApprovedKey(loc, false))
+                {
+                    byte[] b = k == null ? null : k.GetValue(name) as byte[];
+                    return b == null || b.Length == 0 || (b[0] & 1) == 0;
+                }
+            }
+            catch { return true; }
+        }
+
+        public static bool IsEnabledNow(string loc, string name) { return IsEnabled(loc, name); }
+
+        public static void SetEnabled(string loc, string name, bool on)
+        {
+            var b = new byte[12];
+            b[0] = (byte)(on ? 2 : 3);
+            if (!on) BitConverter.GetBytes(DateTime.Now.ToFileTimeUtc()).CopyTo(b, 4);
+            using (RegistryKey k = ApprovedKey(loc, true)) k.SetValue(name, b, RegistryValueKind.Binary);
+        }
+
+        static string ExeFromCommand(string cmd)
+        {
+            try
+            {
+                cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
+                if (cmd.StartsWith("\""))
+                {
+                    int e = cmd.IndexOf('"', 1);
+                    return e > 1 ? cmd.Substring(1, e - 1) : cmd.Trim('"');
+                }
+                int i = cmd.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                if (i > 0) return cmd.Substring(0, i + 4);
+                int sp = cmd.IndexOf(' ');
+                return sp > 0 ? cmd.Substring(0, sp) : cmd;
+            }
+            catch { return null; }
+        }
+
+        static string LinkTarget(string file)
+        {
+            if (!file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return file;
+            try
+            {
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic lnk = sh.CreateShortcut(file);
+                string t = lnk.TargetPath;
+                return string.IsNullOrEmpty(t) ? null : t;
+            }
+            catch { return null; }
+        }
+
+        // readable name: file description of the program, else the entry name
+        static string Describe(string exe, string fallback)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
+                {
+                    FileVersionInfo v = FileVersionInfo.GetVersionInfo(exe);
+                    string d = (v.FileDescription ?? "").Trim();
+                    if (d.Length < 2) d = (v.ProductName ?? "").Trim();
+                    if (d.Length >= 2) return d;
+                }
+            }
+            catch { }
+            return fallback;
         }
     }
 
@@ -1436,6 +1597,7 @@ namespace Loaleo
                 case "rules": BuildRules(); break;
                 case "winget": BuildWinget(); break;
                 case "battery": BuildBattery(); break;
+                case "startup": BuildStartup(); break;
                 default: BuildMain(); break;
             }
             body.ResumeLayout();
@@ -1468,15 +1630,20 @@ namespace Loaleo
             bar.Used = used;
             Add(bar, Theme.S(8), Theme.S(8));
             bool battery = Battery.Present;
-            AddLine(L.T("status.cleanup"), LastCleanupText(), Theme.S(battery ? 8 : 18));
+            AddLine(L.T("status.cleanup"), LastCleanupText(), Theme.S(8));
+            var auto = new TextLine(true);
+            auto.LeftText = L.T("status.startup");
+            auto.RightText = StartupSummary();
+            auto.Click += delegate { ShowStartup(); };
             if (battery)
             {
                 var b = new TextLine(true);
                 b.LeftText = L.T("status.battery");
                 b.RightText = Battery.ChargeText();
                 b.Click += delegate { ShowBattery(); };
-                Add(b, b.NeededHeight(body.ClientSize.Width), Theme.S(18));
+                Add(b, b.NeededHeight(body.ClientSize.Width), Theme.S(8));
             }
+            Add(auto, auto.NeededHeight(body.ClientSize.Width), Theme.S(18));
 
             AddCaption(L.T("caption.actions"));
             AddRow(L.T("act.check"), null, "[2]", delegate { StartCheck(); });
@@ -1534,6 +1701,117 @@ namespace Loaleo
             AddRow(L.T("auto.github"), L.T("auto.github.sub"), L.T("upd.mode." + Updater.Mode), delegate { CycleUpdateMode(); });
             AddNote(L.T("auto.note"), Theme.S(14));
             AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        List<StartupItem> startupItems = new List<StartupItem>();
+        int startupPage;
+        const int StartupPerPage = 4;
+
+        static string StartupSummary()
+        {
+            var all = Startup.List(false);
+            if (all.Count == 0) return L.T("startup.none.short");
+            int on = 0;
+            foreach (StartupItem it in all) if (it.Enabled) on++;
+            return L.F("startup.summary", on, all.Count);
+        }
+
+        void ShowStartup()
+        {
+            ShowMessage(null);
+            startupItems = Startup.List(true);
+            startupPage = 0;
+            ShowView("startup");
+        }
+
+        int StartupPages { get { return Math.Max(1, (startupItems.Count + StartupPerPage - 1) / StartupPerPage); } }
+
+        void BuildStartup()
+        {
+            int pages = StartupPages;
+            if (startupPage >= pages) startupPage = pages - 1;
+            var cap = new TextLine();
+            cap.Caption = true;
+            cap.LeftText = L.T("caption.startup");
+            if (pages > 1) cap.RightText = L.F("startup.page", startupPage + 1, pages);
+            Add(cap, cap.NeededHeight(body.ClientSize.Width), Theme.S(6));
+            if (startupItems.Count == 0) AddNote(L.T("startup.none"), Theme.S(10));
+            else y += Theme.S(4);
+
+            int first = startupPage * StartupPerPage;
+            for (int i = first; i < Math.Min(startupItems.Count, first + StartupPerPage); i++)
+            {
+                StartupItem it = startupItems[i];
+                var r = AddRow(it.Display, L.T(it.System ? "startup.all" : "startup.me"), null, delegate { ToggleStartup(it); });
+                r.Seg = it.Enabled ? 1 : 0;
+                r.Enabled = !busy;
+            }
+            if (pages > 1)
+                AddRow(L.T("startup.more"), null, "[\u2192]", delegate { NextStartupPage(1); });
+            AddRow(L.T("back"), null, "[Esc]", delegate { ShowMessage(null); ShowView("main"); });
+        }
+
+        void NextStartupPage(int step)
+        {
+            int pages = StartupPages;
+            startupPage = ((startupPage + step) % pages + pages) % pages;
+            Rebuild();
+        }
+
+        void ToggleStartupKey(int n)
+        {
+            int i = startupPage * StartupPerPage + n - 1;
+            if (n >= 1 && n <= StartupPerPage && i < startupItems.Count) ToggleStartup(startupItems[i]);
+        }
+
+        void ToggleStartup(StartupItem it)
+        {
+            if (busy) return;
+            bool on = !it.Enabled;
+            if (!it.System)
+            {
+                try
+                {
+                    Startup.SetEnabled(it.Location, it.Name, on);
+                    it.Enabled = Startup.IsEnabledNow(it.Location, it.Name);
+                    ShowMessage(L.F(it.Enabled ? "msg.startup.on" : "msg.startup.off", it.Display));
+                }
+                catch (Exception ex) { App.Log("startup-set", ex); ShowMessage(L.T("msg.failed")); }
+                Rebuild();
+                return;
+            }
+            // all users: change it in a second copy of this app with admin rights (UAC prompt)
+            busy = true;
+            ShowMessage(L.T("msg.admin"));
+            Rebuild();
+            var t = new Thread(delegate()
+            {
+                string result;
+                try
+                {
+                    var psi = new ProcessStartInfo(App.Exe, "--startup-set " + it.Location + " \"" + it.Name.Replace("\"", "") + "\" " + (on ? "on" : "off"));
+                    psi.Verb = "runas";
+                    psi.UseShellExecute = true;
+                    Process p = Process.Start(psi);
+                    p.WaitForExit();
+                    it.Enabled = Startup.IsEnabledNow(it.Location, it.Name);
+                    result = it.Enabled == on ? L.F(on ? "msg.startup.on" : "msg.startup.off", it.Display) : L.T("msg.failed");
+                }
+                catch (Win32Exception) { result = L.T("msg.declined"); }
+                catch (Exception ex) { App.Log("startup-admin", ex); result = L.T("msg.failed"); }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        busy = false;
+                        ShowMessage(result);
+                        Rebuild();
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         bool batteryLoading;
@@ -1908,6 +2186,8 @@ namespace Loaleo
             if (k >= Keys.D0 && k <= Keys.D9) key = ((int)(k - Keys.D0)).ToString();
             else if (k >= Keys.NumPad0 && k <= Keys.NumPad9) key = ((int)(k - Keys.NumPad0)).ToString();
             else if (k == Keys.Escape) key = "esc";
+            else if (k == Keys.Right || k == Keys.PageDown) key = "right";
+            else if (k == Keys.Left || k == Keys.PageUp) key = "left";
             else if (k >= Keys.A && k <= Keys.Z) key = k.ToString().ToLower();
             if (key == null) return;
 
@@ -1921,6 +2201,7 @@ namespace Loaleo
                     else if (key == "4") { ShowMessage(null); ShowView("settings"); }
                     else if (key == "t") ToggleTheme();
                     else if (key == "b" && Battery.Present) ShowBattery();
+                    else if (key == "a") ShowStartup();
                     else if (key == "0" || key == "esc") Close();
                     else handled = false;
                     break;
@@ -1935,6 +2216,13 @@ namespace Loaleo
                     else if (key == "2") { ShowMessage(null); ShowView("rules"); }
                     else if (key == "3") { ShowMessage(null); ShowView("auto"); }
                     else if (key == "4") ToggleLanguage();
+                    else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
+                    else handled = false;
+                    break;
+                case "startup":
+                    if (key.Length == 1 && key[0] >= '1' && key[0] <= '4') ToggleStartupKey(key[0] - '0');
+                    else if (key == "right") NextStartupPage(1);
+                    else if (key == "left") NextStartupPage(-1);
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
                     else handled = false;
                     break;
@@ -1977,6 +2265,14 @@ namespace Loaleo
                 for (int i = 2; i < args.Length; i++)
                     rest.Append(args[i].IndexOf(' ') >= 0 ? " \"" + args[i].Replace("\"", "") + "\"" : " " + args[i]);
                 try { App.RunHidden(args[1], rest.ToString()); return 0; } catch { return 1; }
+            }
+
+            // --startup-set <location> <name> on|off: started with admin rights for entries of all users
+            if (mode == "--startup-set")
+            {
+                if (args.Length < 4 || !Startup.IsSystem(args[1])) return 2;
+                try { Startup.SetEnabled(args[1], args[2], args[3] == "on"); return 0; }
+                catch (Exception ex) { App.Log("startup-set-admin", ex); return 1; }
             }
 
             try { SetProcessDPIAware(); } catch { }

@@ -313,3 +313,14 @@ bat.note=100 % = capacity when new. Below about 80 % the battery lasts noticeabl
 bat.report=Full report
 bat.report.sub=Windows battery report in the browser
 msg.bat.report=Creating the report …
+status.startup=Startup
+startup.summary={0} of {1} on
+startup.none.short=empty
+caption.startup=STARTUP
+startup.page={0} / {1}
+startup.none=No programs start with Windows.
+startup.me=Your account only
+startup.all=All accounts · admin approval
+startup.more=More programs
+msg.startup.on={0}: startup on.
+msg.startup.off={0}: startup off, nothing deleted.
