@@ -20,7 +20,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.2.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
 
 namespace Loaleo
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.1";
+        public const string Version = "6.2";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -430,6 +430,7 @@ namespace Loaleo
     {
         public DateTime Date;
         public double Full, Design;
+        public int Cycles = -1;   // known only for days the app itself read the report
         public double Health { get { return Design > 0 ? Full / Design * 100 : 0; } }
     }
 
@@ -484,6 +485,8 @@ namespace Loaleo
                             double.TryParse(f[2], System.Globalization.NumberStyles.Float, Inv, out design) && full > 0 && design > 0)
                         {
                             var bp = new BatteryPoint(); bp.Date = d; bp.Full = full; bp.Design = design;
+                            int cy;
+                            if (f.Length >= 4 && int.TryParse(f[3], out cy) && cy > 0) bp.Cycles = cy;
                             list.Add(bp);
                         }
                     }
@@ -529,20 +532,27 @@ namespace Loaleo
                     DateTime date;
                     if (f <= 0 || d <= 0 || ds == null || !DateTime.TryParse(ds, Inv, System.Globalization.DateTimeStyles.None, out date)) continue;
                     var bp = new BatteryPoint(); bp.Date = date.Date; bp.Full = f; bp.Design = d;
+                    BatteryPoint old;
+                    if (byDay.TryGetValue(bp.Date.ToString("yyyy-MM-dd"), out old)) bp.Cycles = old.Cycles;
                     byDay[bp.Date.ToString("yyyy-MM-dd")] = bp;
                 }
                 if (full > 0 && design > 0)
                 {
-                    var now = new BatteryPoint(); now.Date = DateTime.Now.Date; now.Full = full; now.Design = design;
+                    var now = new BatteryPoint(); now.Date = DateTime.Now.Date; now.Full = full; now.Design = design; now.Cycles = cycles;
                     byDay[now.Date.ToString("yyyy-MM-dd")] = now;
                 }
 
                 var list = new List<BatteryPoint>(byDay.Values);
-                if (list.Count > 800) list.RemoveRange(0, list.Count - 800);
+                // kept for good (one line per day, ~30 bytes); survives updates, reinstall keeps it too
+                // format: date TAB full TAB design [TAB cycles] - newer versions must keep reading it
+                if (list.Count > 7300) list.RemoveRange(0, list.Count - 7300);
                 var lines = new List<string>();
                 foreach (BatteryPoint bp in list)
-                    lines.Add(bp.Date.ToString("yyyy-MM-dd") + "\t" + bp.Full.ToString(Inv) + "\t" + bp.Design.ToString(Inv));
-                File.WriteAllLines(HistoryFile, lines.ToArray());
+                    lines.Add(bp.Date.ToString("yyyy-MM-dd") + "\t" + bp.Full.ToString(Inv) + "\t" + bp.Design.ToString(Inv) +
+                              (bp.Cycles > 0 ? "\t" + bp.Cycles : ""));
+                string tmp = HistoryFile + ".tmp";
+                File.WriteAllLines(tmp, lines.ToArray());
+                if (File.Exists(HistoryFile)) File.Replace(tmp, HistoryFile, null); else File.Move(tmp, HistoryFile);
 
                 History = list;
                 if (full > 0 && design > 0) { Full = full; Design = design; }
@@ -1067,6 +1077,7 @@ namespace Loaleo
         public static readonly Font Small = new Font("Segoe UI", 8.25f);
         public static readonly Font SmallBold = new Font("Segoe UI Semibold", 8.25f);
         public static readonly Font Title = new Font("Segoe UI Semibold", 11.25f);
+        public static readonly Font Big = new Font("Segoe UI Light", 26f);
 
         public static void Load()
         {
@@ -1570,6 +1581,7 @@ namespace Loaleo
     class ResultLine : Control
     {
         public string Level = "OK", Label = "", Value = "", Hint;
+        public bool Issue { get { return Level == "BAD" || Level == "WARN"; } }
 
         public ResultLine()
         {
@@ -1602,17 +1614,20 @@ namespace Loaleo
             Palette p = Theme.P;
             Graphics g = e.Graphics;
             g.Clear(p.Bg);
-            int x = Theme.S(15), d = Theme.S(8), lh = Line, sh = SmallLine;
-            Color dot = Level == "BAD" ? Color.FromArgb(0xE0, 0x45, 0x3A) : Level == "WARN" ? Theme.Led : Level == "OK" ? Color.FromArgb(0x4C, 0xAF, 0x7A) : p.LedOff;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var b = new SolidBrush(dot)) g.FillEllipse(b, x, (lh - d) / 2, d, d);
-            g.SmoothingMode = SmoothingMode.Default;
+            int x = Theme.S(15), d = Theme.S(6), lh = Line, sh = SmallLine;
+            Color label = Issue ? p.Text : p.Muted;
+            if (Issue)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(Theme.Led)) g.FillEllipse(b, x + Theme.S(1), (lh - d) / 2, d, d);
+                g.SmoothingMode = SmoothingMode.Default;
+            }
             int tx = TextX, tw = Width - tx - Theme.S(15);
             var ellipsis = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             int y = 0;
             if (Stacked(Width))
             {
-                TextRenderer.DrawText(g, Label, Theme.Normal, new Rectangle(tx, y, tw, lh), p.Text, Theme.Left | ellipsis);
+                TextRenderer.DrawText(g, Label, Theme.Normal, new Rectangle(tx, y, tw, lh), label, Theme.Left | ellipsis);
                 y += lh;
                 TextRenderer.DrawText(g, Value, Theme.Small, new Rectangle(tx, y - Theme.S(3), tw, sh), p.Muted, Theme.Left | ellipsis);
                 y += sh;
@@ -1620,7 +1635,7 @@ namespace Loaleo
             else
             {
                 int vw = TextRenderer.MeasureText(Value, Theme.Small).Width;
-                TextRenderer.DrawText(g, Label, Theme.Normal, new Rectangle(tx, y, tw - vw - Theme.S(16), lh), p.Text, Theme.Left | ellipsis);
+                TextRenderer.DrawText(g, Label, Theme.Normal, new Rectangle(tx, y, tw - vw - Theme.S(16), lh), label, Theme.Left | ellipsis);
                 TextRenderer.DrawText(g, Value, Theme.Small, new Rectangle(tx, y, tw, lh), p.Muted, Theme.Right);
                 y += lh;
             }
@@ -3182,16 +3197,27 @@ namespace Loaleo
         void BuildCheckResult()
         {
             int issues; int.TryParse(job.R("issues"), out issues);
-            var head = new Caption(false);
-            head.TextFont = Theme.Title;
-            head.Text = issues == 0 ? L.T("job.check.ok") : L.F("job.check.issues", issues);
-            y = Theme.S(6);
-            Add(head, Theme.S(30), Theme.S(10));
-            foreach (string[] it in job.Items)
+            y = Theme.S(4);
+            var num = new Caption(false);
+            num.TextFont = Theme.Big;
+            num.Text = issues.ToString();
+            Add(num, TextRenderer.MeasureText("0", Theme.Big).Height, 0);
+            var sub = new Caption(false);
+            sub.Muted = true;
+            sub.Text = issues == 0 ? L.T("job.check.ok") : issues == 1 ? L.T("job.check.one") : L.F("job.check.issues", issues);
+            Add(sub, Theme.S(20), Theme.S(18));
+            for (int pass = 0; pass < 2; pass++)
             {
-                var r = new ResultLine();
-                r.Level = it[0]; r.Label = it[1]; r.Value = it[2]; r.Hint = it[3];
-                Add(r, r.Needed(body.ClientSize.Width), Theme.S(2));
+                bool any = false;
+                foreach (string[] it in job.Items)
+                {
+                    var r = new ResultLine();
+                    r.Level = it[0]; r.Label = it[1]; r.Value = it[2]; r.Hint = r.Issue ? it[3] : null;
+                    if (r.Issue != (pass == 0)) continue;
+                    any = true;
+                    Add(r, r.Needed(body.ClientSize.Width), Theme.S(pass == 0 ? 6 : 1));
+                }
+                if (pass == 0 && any) y += Theme.S(14);
             }
             y += Theme.S(14);
             int apps; int.TryParse(job.R("apps"), out apps);

@@ -14,7 +14,7 @@ $SourceDir = $PSScriptRoot
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'loaleo PC Tool'
-$AppVersion  = '6.1'
+$AppVersion  = '6.2'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName
@@ -231,7 +231,17 @@ if ($Uninstall) {
 
     Remove-Item -LiteralPath $StartLink, $DesktopLink -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $UninstKey -Recurse -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $StateDir -Recurse -Force -ErrorAction SilentlyContinue
+    # collected data (battery history, settings) stays unless the user wants it gone
+    $keep = @('battery-history.txt', 'settings.ini')
+    $hasData = Test-Path -LiteralPath (Join-Path $StateDir 'battery-history.txt')
+    if ($hasData -and (Read-YesNo (T 'setup.uninstall.keep'))) {
+        Get-ChildItem -LiteralPath $StateDir -Force -ErrorAction SilentlyContinue |
+            Where-Object { $keep -notcontains $_.Name } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Step (T 'setup.uninstall.kept' $StateDir)
+    } else {
+        Remove-Item -LiteralPath $StateDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $InstallDir) { Write-Fail (T 'setup.removed.folderfail' $InstallDir) }
     else { Write-Step (T 'setup.removed.files') }
