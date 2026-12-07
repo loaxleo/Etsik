@@ -43,7 +43,7 @@ Die App wird beim Installieren **auf deinem PC aus dem Quellcode gebaut** (`src/
 | Taste | |
 |---|---|
 | **1** | Fokusmodus an/aus |
-| **2** | PC-Check & Updates (eigenes Fenster) |
+| **2** | PC-Check & Updates |
 | **3** | C: aufräumen – **A** automatisch · **S** Schritt für Schritt |
 | **4** | Einstellungen |
 | **T** | Weiss / Graphit |
@@ -91,7 +91,7 @@ During setup the app is **built on your PC from source** (`src/App.cs`, with the
 | Key | |
 |---|---|
 | **1** | Focus mode on/off |
-| **2** | PC check & updates (own window) |
+| **2** | PC check & updates |
 | **3** | Clean up C: – **A** automatic · **S** step by step |
 | **4** | Settings |
 | **T** | White / graphite |

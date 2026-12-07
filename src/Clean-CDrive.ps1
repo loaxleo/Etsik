@@ -5,11 +5,14 @@
 
     -Auto       run without questions (answers from $AutoConfig), one confirmation first
     -Scheduled  started by the monthly reminder task: only asks when a cleanup is due
+    -Progress   no window: progress and questions go to the app (see Lang.ps1)
 #>
 param(
     [switch]$Auto,
     [switch]$Confirmed,   # internal: confirmation already given
-    [switch]$Scheduled
+    [switch]$Scheduled,
+    [switch]$Progress,
+    [string]$Answers = ''
 )
 
 . (Join-Path $PSScriptRoot 'Lang.ps1')
@@ -40,6 +43,9 @@ $StateFile    = Join-Path $SecureDir 'last-cleanup.txt'
 $LogDir       = Join-Path $SecureDir 'logs'
 $Title        = "loaleo PC Tool - $(T 'cl.title')"
 $PsExe        = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+$ProgressPath = Join-Path $SecureDir 'progress\cleanup.txt'
+$AppExe       = Join-Path $env:LOCALAPPDATA 'Programs\loaleo PC Tool\loaleo-pc-tool.exe'
+$TotalSteps   = 12
 $Culture      = [Globalization.CultureInfo]::GetCultureInfo($(if ($script:LangCode -eq 'en') { 'en-US' } else { 'de-DE' }))
 
 function Get-LastRun {
@@ -70,6 +76,7 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 $isAdmin   = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 # Automatic mode: ask BEFORE the admin prompt
+if ($Progress -and -not $Scheduled) { $Confirmed = $true }
 if ($Auto -and -not $Confirmed) {
     $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
     $free = [math]::Round($disk.FreeSpace / 1GB, 1)
@@ -93,12 +100,15 @@ if ($Auto -and -not $Confirmed) {
     $Confirmed = $true
 }
 
-# The reminder task starts this script without a window -> continue in a visible one
+# The reminder task: continue without a window and open the app, which shows the progress
 if ($Scheduled -and $isAdmin) {
-    Start-Process -FilePath $PsExe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Auto -Confirmed"
+    Start-Process -FilePath $PsExe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Auto -Confirmed -Progress"
+    # via Explorer -> the app runs as the normal user, not elevated
+    if (Test-Path -LiteralPath $AppExe) { Start-Process -FilePath "$env:WINDIR\explorer.exe" -ArgumentList "`"$AppExe`"" }
     exit
 }
 
+if (-not $isAdmin -and $Progress) { exit 3 }   # the app always starts this elevated
 if (-not $isAdmin) {
     $switches = @()
     if ($Auto)      { $switches += '-Auto' }
@@ -111,6 +121,7 @@ if (-not $isAdmin) {
 
 $Host.UI.RawUI.WindowTitle = $Title
 $SysDrive = $env:SystemDrive
+if ($Progress) { Start-Progress $ProgressPath $Answers }
 
 New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction SilentlyContinue | Out-Null
 Start-Transcript -Path (Join-Path $LogDir ("cleanup_{0:yyyyMMdd_HHmm}.log" -f (Get-Date))) | Out-Null
@@ -177,6 +188,11 @@ function Ask-YesNo {
         Write-Host ("$Question [AUTO: {0}]" -f $(if ($a) { $y } else { $n })) -ForegroundColor DarkCyan
         return $a
     }
+    if ($Progress) {
+        $r = Wait-Answer 'yesno' $Question.Trim()
+        if ($r -eq 'cancel' -or $null -eq $r) { Stop-Cleanup }
+        return ($r -eq 'yes')
+    }
     while ($true) {
         $choice = (Read-Host "$Question [$y/$n]").Trim()
         if ($choice -match '^[YyJj]$') { return $true }
@@ -190,10 +206,32 @@ function Ask-Choice {
         Write-Host "$Question [AUTO: $($AutoConfig[$Key])]" -ForegroundColor DarkCyan
         return $AutoConfig[$Key]
     }
+    if ($Progress) {
+        $labels = $Options | ForEach-Object { "$_=$(T ('cl.choice.' + $_.ToLower()))" }
+        $r = Wait-Answer 'choice' $Question.Trim() $labels
+        if ($r -eq 'cancel' -or $null -eq $r) { Stop-Cleanup }
+        if ($Options -contains $r) { return $r }
+        return $Options[-1]
+    }
     while ($true) {
         $c = (Read-Host "$Question [$($Options -join '/')]").Trim().ToUpper()
         if ($Options -contains $c) { return $c }
     }
+}
+
+# next step for the app's scale; stops here when the app asked to cancel
+function Step([int]$N, [string]$Text) {
+    if (-not $Progress) { return }
+    if (Test-Cancel) { Stop-Cleanup }
+    Send-Progress 'STEP' $N $TotalSteps $Text
+}
+
+function Stop-Cleanup {
+    $now = Get-FreeSpaceGB
+    $freed = [math]::Round($now - $startFreeGB, 2)
+    Send-Progress 'DONE' 'cancelled=1' "freed=$freed" "free=$now"   # "$x" always writes 1.23 (not 1,23)
+    Stop-Transcript | Out-Null
+    exit
 }
 
 function Test-ProcessRunning {
@@ -213,6 +251,7 @@ Write-Host "$(T 'cl.free' $SysDrive $startFreeGB)`n" -ForegroundColor Green
 # ==============================================================================
 # PHASE 1: BASIC CLEANUP
 # ==============================================================================
+Step 1 (T 'cl.s.temp')
 Write-Host (T 'cl.p1') -ForegroundColor Yellow
 if (Ask-YesNo (T 'cl.p1.ask') -Key Basic) {
     Remove-FolderContentsSafe -Path "$env:windir\Temp"             -Description (T 'cl.d.wintemp') -OlderThanDays 1
@@ -224,6 +263,7 @@ if (Ask-YesNo (T 'cl.p1.ask') -Key Basic) {
     Write-Host "$(T 'cl.phase.skipped' 1)`n" -ForegroundColor DarkGray
 }
 
+Step 2 (T 'cl.s.bin')
 if (Ask-YesNo (T 'cl.bin.ask') -Key RecycleBin) {
     Clear-RecycleBin -Force -ErrorAction SilentlyContinue
     Write-Host "  -> $(T 'cl.bin.done')`n" -ForegroundColor Green
@@ -232,6 +272,7 @@ if (Ask-YesNo (T 'cl.bin.ask') -Key RecycleBin) {
 # ==============================================================================
 # PHASE 2: UPDATE, GPU & APP CACHES
 # ==============================================================================
+Step 3 (T 'cl.s.caches')
 Write-Host (T 'cl.p2') -ForegroundColor Yellow
 if (Ask-YesNo (T 'cl.p2.ask') -Key Caches) {
     # Windows Update: stop wuauserv AND BITS, otherwise files are locked
@@ -267,6 +308,7 @@ if (Ask-YesNo (T 'cl.p2.ask') -Key Caches) {
 # ------------------------------------------------------------------------------
 # PHASE 2b: BROWSER, SPOTIFY & DEVELOPER CACHES
 # ------------------------------------------------------------------------------
+Step 4 (T 'cl.s.browser')
 Write-Host (T 'cl.p2b') -ForegroundColor Yellow
 if (Ask-YesNo (T 'cl.browser.ask') -Key Browser) {
     $chromium = @(
@@ -296,6 +338,7 @@ if (Ask-YesNo (T 'cl.browser.ask') -Key Browser) {
     }
 }
 
+Step 5 (T 'cl.s.spotify')
 if (Ask-YesNo (T 'cl.spotify.ask') -Key Spotify) {
     if (Test-ProcessRunning 'Spotify') { Write-Host "  !! $(T 'cl.running' 'Spotify')" -ForegroundColor DarkYellow }
     else {
@@ -306,6 +349,7 @@ if (Ask-YesNo (T 'cl.spotify.ask') -Key Spotify) {
     }
 }
 
+Step 6 (T 'cl.s.dev')
 if ((Get-Command pip, npm -ErrorAction SilentlyContinue) -and (Ask-YesNo (T 'cl.dev.ask') -Key DevCaches)) {
     if (Get-Command pip -ErrorAction SilentlyContinue) { pip cache purge 2>$null | Out-Null; Write-Host "  -> pip cache" -ForegroundColor Gray }
     if (Get-Command npm -ErrorAction SilentlyContinue) { npm cache clean --force 2>$null | Out-Null; Write-Host "  -> npm cache" -ForegroundColor Gray }
@@ -315,6 +359,7 @@ Write-Host ""
 # ==============================================================================
 # PHASE 3: WINDOWS DISK CLEANUP (CLEANMGR) & COMPONENT STORE (DISM)
 # ==============================================================================
+Step 7 (T 'cl.s.cleanmgr')
 Write-Host (T 'cl.p3') -ForegroundColor Yellow
 if (Ask-YesNo (T 'cl.cleanmgr.ask') -Key Cleanmgr) {
     $regPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches"
@@ -357,7 +402,8 @@ if (Ask-YesNo (T 'cl.cleanmgr.ask') -Key Cleanmgr) {
     }
 
     Write-Host "  -> $(T 'cl.cleanmgr.running')" -ForegroundColor Gray
-    Start-Process -FilePath "cleanmgr.exe" -ArgumentList "/sagerun:100" -Wait
+    if ($Progress) { Start-Process -FilePath "cleanmgr.exe" -ArgumentList "/sagerun:100" -WindowStyle Hidden -Wait }
+    else { Start-Process -FilePath "cleanmgr.exe" -ArgumentList "/sagerun:100" -Wait }
 
     # Remove the profile flags again so nothing stays in the registry
     Get-ChildItem $regPath | ForEach-Object {
@@ -366,6 +412,7 @@ if (Ask-YesNo (T 'cl.cleanmgr.ask') -Key Cleanmgr) {
     Write-Host "$(T 'cl.step.done' 'cleanmgr' (Get-FreeSpaceGB))`n" -ForegroundColor Green
 }
 
+Step 8 (T 'cl.s.dism')
 if (Ask-YesNo (T 'cl.dism.ask') -Key DISM) {
     Dism.exe /Online /Cleanup-Image /StartComponentCleanup
     if (Ask-YesNo "  $(T 'cl.resetbase.ask')" -Key ResetBase) {
@@ -377,6 +424,7 @@ if (Ask-YesNo (T 'cl.dism.ask') -Key DISM) {
 # ==============================================================================
 # PHASE 4: HIBERNATION & RESTORE POINTS
 # ==============================================================================
+Step 9 (T 'cl.s.hiber')
 Write-Host (T 'cl.p4') -ForegroundColor Yellow
 
 $hiberFile = "$SysDrive\hiberfil.sys"
@@ -392,6 +440,7 @@ if (Test-Path $hiberFile) {
     }
 }
 
+Step 10 (T 'cl.s.restore')
 Write-Host "`n  $(T 'cl.restore.info')" -ForegroundColor Cyan
 vssadmin.exe list shadowstorage /for=$SysDrive 2>$null | Select-String '%' | ForEach-Object { Write-Host "   $($_.Line.Trim())" -ForegroundColor Gray }
 
@@ -422,6 +471,7 @@ Write-Host "$(T 'cl.phase.done' 4 (Get-FreeSpaceGB))`n" -ForegroundColor Green
 # ==============================================================================
 # PHASE 5: STORAGE SENSE & LARGE FILES
 # ==============================================================================
+Step 11 (T 'cl.s.ss')
 Write-Host (T 'cl.p5') -ForegroundColor Yellow
 
 if (Ask-YesNo (T 'cl.ss.ask') -Key StorageSense) {
@@ -437,6 +487,7 @@ if (Ask-YesNo (T 'cl.ss.ask') -Key StorageSense) {
 }
 
 Write-Host ""
+Step 12 (T 'cl.s.large')
 if (Ask-YesNo (T 'cl.large.ask') -Key LargeFiles) {
     Write-Host "  -> $(T 'cl.large.searching' $env:USERPROFILE)" -ForegroundColor Gray
     $cloudOnly = 0x400000 -bor 0x40000   # skip OneDrive placeholders (they use no local space)
@@ -448,6 +499,7 @@ if (Ask-YesNo (T 'cl.large.ask') -Key LargeFiles) {
         Write-Host "`n  $(T 'cl.large.title')" -ForegroundColor Cyan
         foreach ($file in $largeFiles) {
             Write-Host ("  [{0,6:N2} GB]  {1}" -f ($file.Length / 1GB), $file.FullName) -ForegroundColor White
+            Send-Progress 'LIST' ("{0:N1} GB  {1}" -f ($file.Length / 1GB), $file.Name)
         }
     } else {
         Write-Host "  $(T 'cl.large.none')" -ForegroundColor Gray
@@ -468,7 +520,9 @@ Write-Host "  $(T 'cl.sum.after' $endFreeGB)" -ForegroundColor Green
 Write-Host "  $(T 'cl.sum.freed' $freedGB)" -ForegroundColor Yellow
 Write-Host "  ------------------------------------------------------------" -ForegroundColor DarkGray
 Set-LastRun   # also after manual runs -> the reminder cycle restarts
+Send-Progress 'DONE' "freed=$freedGB" "free=$endFreeGB"
 Stop-Transcript | Out-Null
+if ($Progress) { exit }
 if ($Auto) {
     Show-Box (T 'cl.sum.box' $startFreeGB $endFreeGB $freedGB) | Out-Null
 } else {

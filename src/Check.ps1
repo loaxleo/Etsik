@@ -1,7 +1,13 @@
 ﻿<#
-    loaleo PC Tool - PC check & updates (console window)
+    loaleo PC Tool - PC check & updates
+    -Progress <file>  no window: results go to the app (see Lang.ps1)
 #>
+param([string]$Progress = '')
 . (Join-Path $PSScriptRoot 'Lang.ps1')
+$Quiet = [bool]$Progress
+if ($Quiet) { Start-Progress $Progress '' }
+$TotalSteps = 9
+function Step([int]$N, [string]$Text) { if ($Quiet) { Send-Progress 'STEP' $N $TotalSteps $Text } }
 
 $UpdateTask = 'loaleo PC Tool - App updates'
 $Host.UI.RawUI.WindowTitle = "loaleo PC Tool - $(T 'chk.title')"
@@ -12,10 +18,11 @@ function Write-Status {
     $color = @{ OK = 'Green'; WARN = 'Yellow'; BAD = 'Red'; INFO = 'Gray' }[$Level]
     $tag   = @{ OK = '[OK] '; WARN = '[ ! ]'; BAD = '[!!!]'; INFO = '     ' }[$Level]
     if ($Level -in 'WARN', 'BAD') { $script:Issues++ }
+    Send-Progress 'ITEM' $Level $Label $Value
     Write-Host ("  {0} {1,-24} {2}" -f $tag, $Label, $Value) -ForegroundColor $color
 }
 
-function Write-Hint([string]$Text) { Write-Host "          -> $Text" -ForegroundColor DarkGray }
+function Write-Hint([string]$Text) { Send-Progress 'HINT' $Text; Write-Host "          -> $Text" -ForegroundColor DarkGray }
 
 function Read-YesNo([string]$Question) {
     Write-Host "  $Question [$(T 'key.yes')/$(T 'key.no')] " -ForegroundColor White -NoNewline
@@ -33,6 +40,7 @@ Write-Host '  ------------------------------------------------------------' -For
 Write-Host ''
 
 # --- Storage ----------------------------------------------------------------------
+Step 1 (T 'chk.free')
 $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
 $freeGB = [math]::Round($disk.FreeSpace / 1GB, 1)
 $pct    = [math]::Round($disk.FreeSpace / $disk.Size * 100)
@@ -41,6 +49,7 @@ Write-Status (T 'chk.free') (T 'chk.free.value' $freeGB $pct) $lvl
 if ($lvl -ne 'OK') { Write-Hint (T 'chk.free.hint') }
 
 # --- Disks ------------------------------------------------------------------------
+Step 2 (T 'chk.disk')
 foreach ($pd in Get-PhysicalDisk -ErrorAction SilentlyContinue) {
     $lvl = if ($pd.HealthStatus -eq 'Healthy') { 'OK' } else { 'BAD' }
     $state = if ($lvl -eq 'OK') { T 'chk.disk.ok' } else { T 'chk.disk.bad' $pd.HealthStatus }
@@ -48,12 +57,14 @@ foreach ($pd in Get-PhysicalDisk -ErrorAction SilentlyContinue) {
 }
 
 # --- Memory -----------------------------------------------------------------------
+Step 3 (T 'chk.ram')
 $os = Get-CimInstance Win32_OperatingSystem
 $ramTotal = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
 $ramUsed  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / $os.TotalVisibleMemorySize * 100)
 Write-Status (T 'chk.ram') (T 'chk.ram.value' $ramUsed $ramTotal) $(if ($ramUsed -gt 90) { 'WARN' } else { 'INFO' })
 
 # --- Last restart -------------------------------------------------------------------
+Step 4 (T 'chk.restart')
 $days = [math]::Floor(((Get-Date) - $os.LastBootUpTime).TotalDays)
 if ($days -ge 14) {
     Write-Status (T 'chk.restart') (T 'chk.restart.value' $days) 'WARN'
@@ -66,6 +77,7 @@ $rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Win
 if ($rebootPending) { Write-Status (T 'chk.pending') (T 'chk.pending.value') 'WARN' }
 
 # --- Battery ------------------------------------------------------------------------
+Step 5 (T 'chk.battery')
 $bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
 $batteryHtml = $null
 if ($bat) {
@@ -87,6 +99,7 @@ if ($bat) {
 }
 
 # --- Antivirus ----------------------------------------------------------------------
+Step 6 (T 'chk.av')
 try {
     $mp = Get-MpComputerStatus -ErrorAction Stop
     if (-not $mp.RealTimeProtectionEnabled) { Write-Status (T 'chk.av') (T 'chk.av.off') 'BAD' }
@@ -97,11 +110,13 @@ try {
 }
 
 # --- Startup apps ----------------------------------------------------------------------
+Step 7 (T 'chk.startup')
 $startup = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)
 Write-Status (T 'chk.startup') "$($startup.Count)" $(if ($startup.Count -gt 12) { 'WARN' } else { 'INFO' })
 if ($startup.Count -gt 12) { Write-Hint (T 'chk.startup.hint') }
 
 # --- Windows Update ----------------------------------------------------------------------
+Step 8 'Windows Update'
 Write-Host ''
 Write-Host "  $(T 'chk.wu.searching')" -ForegroundColor DarkGray
 $winUpdates = 0
@@ -119,8 +134,24 @@ try {
 }
 
 # --- App updates (winget) ----------------------------------------------------------------
+Step 9 (T 'chk.apps')
 Write-Host ''
-if (Get-Command winget -ErrorAction SilentlyContinue) {
+$appUpdates = 0
+if ($Quiet -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+    # rows between the "-----" line and the summary line are packages with an update
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    $out = @(winget upgrade --accept-source-agreements 2>$null | ForEach-Object { "$_" })
+    $inTable = $false
+    foreach ($l in $out) {
+        if ($l -match '^-{10,}') { $inTable = $true; continue }
+        if (-not $inTable) { continue }
+        if ($l.Trim() -eq '' -or $l -match '^\d+\s') { break }
+        $appUpdates++
+        $name = ($l -split '\s{2,}')[0].Trim()
+        if ($name) { Send-Progress 'LIST' $name }
+    }
+    Write-Status (T 'chk.apps') $(if ($appUpdates -gt 0) { T 'chk.apps.count' $appUpdates } else { T 'chk.apps.none' }) $(if ($appUpdates -gt 0) { 'WARN' } else { 'OK' })
+} elseif (Get-Command winget -ErrorAction SilentlyContinue) {
     Write-Host "  $(T 'chk.apps.searching')" -ForegroundColor DarkGray
     Write-Host ''
     winget upgrade --accept-source-agreements
@@ -143,6 +174,11 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
     }
 } else {
     Write-Status (T 'chk.apps') (T 'chk.apps.nowinget') 'INFO'
+}
+
+if ($Quiet) {
+    Send-Progress 'DONE' "issues=$($script:Issues)" "wu=$([int]($winUpdates -gt 0 -or $rebootPending))" "apps=$appUpdates"
+    exit
 }
 
 # --- Summary --------------------------------------------------------------------------------

@@ -47,3 +47,56 @@ function T([string]$Key) {
 }
 
 Import-LangTexts
+
+# ------------------------------------------------------------------------------
+# Progress for the app: the scripts run without a window and write one line per
+# event into a small file; the app reads it and shows the progress itself.
+#   START | STEP|n|total|text | ITEM|level|label|value | HINT|text | LIST|text
+#   ASK|id|yesno|question  or  ASK|id|choice|question|KEY=label|...
+#   DONE|key=value|...  | ERROR|text
+# Answers (and "cancel") come back in a second file written by the app.
+# ------------------------------------------------------------------------------
+$script:ProgressFile = $null
+$script:AnswerFile   = $null
+$script:AskId        = 0
+
+function Start-Progress([string]$Path, [string]$Answers) {
+    $script:ProgressFile = $Path
+    if ($Answers -and [IO.Path]::IsPathRooted($Answers)) { $script:AnswerFile = $Answers }
+    New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force -ErrorAction SilentlyContinue | Out-Null
+    [IO.File]::WriteAllText($Path, "START`r`n", (New-Object Text.UTF8Encoding($false)))
+}
+
+function Send-Progress {
+    if (-not $script:ProgressFile) { return }
+    $line = ($args | ForEach-Object { ([string]$_) -replace '[|\r\n]+', ' ' }) -join '|'
+    for ($i = 0; $i -lt 10; $i++) {
+        try { [IO.File]::AppendAllText($script:ProgressFile, "$line`r`n", (New-Object Text.UTF8Encoding($false))); return }
+        catch { Start-Sleep -Milliseconds 50 }
+    }
+}
+
+function Read-Answers {
+    if (-not $script:AnswerFile -or -not (Test-Path -LiteralPath $script:AnswerFile)) { return @() }
+    try { return @(Get-Content -LiteralPath $script:AnswerFile -Encoding UTF8 -ErrorAction Stop) } catch { return @() }
+}
+
+function Test-Cancel { return [bool]((Read-Answers) -contains 'cancel') }
+
+# Ask the app and wait for the answer; returns the answer, 'cancel', or $null after 30 minutes
+function Wait-Answer {
+    param([string]$Kind, [string]$Question, [string[]]$Options = @())
+    $script:AskId++
+    $id = "q$($script:AskId)"
+    $parts = @('ASK', $id, $Kind, $Question) + $Options
+    Send-Progress @parts
+    $deadline = (Get-Date).AddMinutes(30)
+    while ((Get-Date) -lt $deadline) {
+        foreach ($l in (Read-Answers)) {
+            if ($l -eq 'cancel') { return 'cancel' }
+            if ($l -like "$id|*") { return $l.Substring($id.Length + 1) }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    return $null
+}

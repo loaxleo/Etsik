@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("5.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.0.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "5.2";
+        public const string Version = "6.0";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -250,6 +250,14 @@ namespace Loaleo
     // ==========================================================================
     static class Tasks
     {
+        public static void Run(string name)
+        {
+            dynamic svc = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+            svc.Connect();
+            dynamic task = svc.GetFolder("\\").GetTask(name);
+            task.Run(null);
+        }
+
         public static bool Exists(string name)
         {
             try
@@ -1320,6 +1328,272 @@ namespace Loaleo
         }
     }
 
+    // ==========================================================================
+    // A running PC check / cleanup / app update. The script writes one line per event
+    // into a small file (see Lang.ps1); the app reads it and answers in a second file.
+    // ==========================================================================
+    class Job
+    {
+        public readonly string Kind, ProgressPath, AnswerPath;
+        public DateTime Started = DateTime.UtcNow;
+        public bool Seen, Done, Failed;
+        public int Step, Total;
+        public string StepText = "";
+        public readonly List<string[]> Items = new List<string[]>();   // level, label, value, hint
+        public readonly List<string> Lines = new List<string>();
+        public string AskId, AskKind, AskText;
+        public readonly List<string[]> AskOptions = new List<string[]>();
+        public readonly Dictionary<string, string> Result = new Dictionary<string, string>();
+        public string Error;
+        public bool Cancelling;
+        long offset;
+
+        public Job(string kind, string progressPath, string answerPath)
+        {
+            Kind = kind; ProgressPath = progressPath; AnswerPath = answerPath;
+            if (answerPath != null) try { File.Delete(answerPath); } catch { }
+        }
+
+        public bool Finished { get { return Done || Failed; } }
+        public int Percent { get { return Done ? 100 : Total > 0 ? Math.Min(99, (Step - 1) * 100 / Total + 100 / Total / 2) : 0; } }
+        public string R(string key) { string v; return Result.TryGetValue(key, out v) ? v : ""; }
+
+        // reads new lines; true when something changed
+        public bool Poll()
+        {
+            try
+            {
+                if (!File.Exists(ProgressPath)) return false;
+                var fi = new FileInfo(ProgressPath);
+                if (!Seen && fi.LastWriteTimeUtc < Started.AddSeconds(-2)) return false;   // an old run
+                if (fi.Length < offset) offset = 0;
+                if (fi.Length == offset) return false;
+                byte[] data;
+                using (var fs = new FileStream(ProgressPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    fs.Seek(offset, SeekOrigin.Begin);
+                    data = new byte[fs.Length - offset];
+                    int n = 0;
+                    while (n < data.Length) { int r = fs.Read(data, n, data.Length - n); if (r <= 0) break; n += r; }
+                }
+                int end = Array.LastIndexOf(data, (byte)'\n');
+                if (end < 0) return false;
+                string text = new UTF8Encoding(false).GetString(data, 0, end + 1);
+                offset += end + 1;
+                foreach (string raw in text.Split('\n'))
+                {
+                    string line = raw.TrimEnd('\r').TrimStart('﻿');
+                    if (line.Length > 0) Handle(line.Split('|'));
+                }
+                return true;
+            }
+            catch (Exception ex) { App.Log("job-" + Kind, ex); return false; }
+        }
+
+        void Handle(string[] f)
+        {
+            switch (f[0])
+            {
+                case "START":
+                    Seen = true; Step = Total = 0; StepText = ""; Items.Clear(); Lines.Clear(); Result.Clear(); AskId = null;
+                    break;
+                case "STEP":
+                    if (f.Length >= 4) { int.TryParse(f[1], out Step); int.TryParse(f[2], out Total); StepText = f[3]; }
+                    AskId = null;
+                    break;
+                case "ITEM":
+                    if (f.Length >= 4) Items.Add(new[] { f[1], f[2], f[3], null });
+                    break;
+                case "HINT":
+                    if (f.Length >= 2 && Items.Count > 0) { var it = Items[Items.Count - 1]; it[3] = it[3] == null ? f[1] : it[3] + "\n" + f[1]; }
+                    break;
+                case "LIST":
+                    if (f.Length >= 2) Lines.Add(f[1]);
+                    break;
+                case "ASK":
+                    if (f.Length >= 4)
+                    {
+                        AskId = f[1]; AskKind = f[2]; AskText = f[3]; AskOptions.Clear();
+                        for (int i = 4; i < f.Length; i++)
+                        {
+                            int eq = f[i].IndexOf('=');
+                            if (eq > 0) AskOptions.Add(new[] { f[i].Substring(0, eq), f[i].Substring(eq + 1) });
+                        }
+                    }
+                    break;
+                case "DONE":
+                    for (int i = 1; i < f.Length; i++)
+                    {
+                        int eq = f[i].IndexOf('=');
+                        if (eq > 0) Result[f[i].Substring(0, eq)] = f[i].Substring(eq + 1);
+                    }
+                    Done = true; AskId = null;
+                    break;
+                case "ERROR":
+                    Error = f.Length > 1 ? f[1] : ""; Failed = true;
+                    break;
+            }
+        }
+
+        public void Answer(string value)
+        {
+            if (AnswerPath == null || AskId == null) return;
+            try { File.AppendAllText(AnswerPath, AskId + "|" + value + "\r\n"); } catch (Exception ex) { App.Log("answer", ex); }
+            AskId = null;
+        }
+
+        public void Cancel()
+        {
+            Cancelling = true;
+            if (AnswerPath == null) return;
+            try { File.AppendAllText(AnswerPath, "cancel\r\n"); } catch (Exception ex) { App.Log("cancel", ex); }
+        }
+    }
+
+    // --- progress on the scale: ticks light up in orange ---------------------------------
+    class Ring : Control
+    {
+        public float Fraction;
+        public int Spin = -1;          // >= 0: searching, a short run of ticks goes round
+        public bool Done, Idle;
+        public string Center = "";
+
+        public Ring()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Drag.Attach(this);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(p.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cx = Width / 2f, cy = Height / 2f;
+            float outer = Math.Min(Width, Height) / 2f - Theme.S(4);
+            int lit = Done ? 24 : (int)Math.Round(24 * Math.Max(0f, Math.Min(1f, Fraction)));
+            for (int i = 0; i < 24; i++)
+            {
+                bool on = Spin >= 0 ? ((i - Spin + 24) % 24) < 3 : i < lit;
+                using (var pen = new Pen(on ? Theme.Led : p.Muted, Theme.S(on ? 3 : 2)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    double a = i * Math.PI / 12;
+                    float len = i % 6 == 0 ? Theme.S(14) : Theme.S(7);
+                    g.DrawLine(pen, cx + (float)Math.Sin(a) * outer, cy - (float)Math.Cos(a) * outer,
+                                    cx + (float)Math.Sin(a) * (outer - len), cy - (float)Math.Cos(a) * (outer - len));
+                }
+            }
+            float r = outer - Theme.S(30);
+            using (var b = new SolidBrush(p.Face)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
+            if (Done)
+            {
+                using (var pen = new Pen(Theme.Led, Theme.S(4)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(pen, new[] { new PointF(cx - r * 0.28f, cy + r * 0.02f), new PointF(cx - r * 0.06f, cy + r * 0.24f), new PointF(cx + r * 0.3f, cy - r * 0.2f) });
+            }
+            else if (!string.IsNullOrEmpty(Center))
+                TextRenderer.DrawText(g, Center, Theme.Title, new Rectangle(0, 0, Width, Height), p.Text, Theme.Center);
+            else
+                using (var b = new SolidBrush(Idle ? p.LedOff : Theme.Led)) g.FillEllipse(b, cx - Theme.S(7), cy - Theme.S(7), Theme.S(14), Theme.S(14));
+        }
+    }
+
+    // --- an action: round pill, filled (main action) or outlined ----------------------------
+    class Pill : Control
+    {
+        public bool Primary;
+        bool hover, down;
+
+        public Pill()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnEnabledChanged(e); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : p.Bg);
+            var r = new RectangleF(Theme.S(1), Theme.S(1), Width - Theme.S(4), Height - Theme.S(4));
+            if (down && Enabled) r.Offset(Theme.S(1), Theme.S(1));
+            float rad = r.Height / 2f;
+            if (Primary)
+                Theme.Card(g, r, rad, down ? p.FaceOn : hover ? Theme.Mix(p.Face, p.ShadowLight, 0.45f) : p.Face, Enabled && !down);
+            else
+            {
+                if (hover && Enabled) Theme.Card(g, r, rad, p.Face, false);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = Theme.Round(r, rad))
+                using (var pen = new Pen(p.LedOff, Theme.S(1.5f))) g.DrawPath(pen, path);
+                g.SmoothingMode = SmoothingMode.Default;
+            }
+            if (Focused && ShowFocusCues)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = Theme.Round(r, rad))
+                using (var pen = new Pen(p.Muted, Theme.S(1.5f))) g.DrawPath(pen, path);
+                g.SmoothingMode = SmoothingMode.Default;
+            }
+            TextRenderer.DrawText(g, Text, Theme.Bold, Rectangle.Round(r), Enabled ? p.Text : p.Muted, Theme.Center);
+        }
+    }
+
+    // --- one result of the PC check: dot, label, value, hint (a hint, not a button) ----------
+    class ResultLine : Control
+    {
+        public string Level = "OK", Label = "", Value = "", Hint;
+
+        public ResultLine()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Drag.Attach(this);
+        }
+
+        public int Needed(int width)
+        {
+            int h = Theme.S(24);
+            if (Hint != null) h += TextRenderer.MeasureText(Hint, Theme.Small, new Size(width - Theme.S(48), 1000), Theme.Wrap).Height + Theme.S(4);
+            return h;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(p.Bg);
+            int x = Theme.S(15), d = Theme.S(8), top = (Theme.S(24) - d) / 2;
+            Color dot = Level == "BAD" ? Color.FromArgb(0xE0, 0x45, 0x3A) : Level == "WARN" ? Theme.Led : Level == "OK" ? Color.FromArgb(0x4C, 0xAF, 0x7A) : p.LedOff;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(dot)) g.FillEllipse(b, x, top, d, d);
+            g.SmoothingMode = SmoothingMode.Default;
+            var line = new Rectangle(x + d + Theme.S(10), 0, Width - x - d - Theme.S(10) - Theme.S(15), Theme.S(24));
+            TextRenderer.DrawText(g, Label, Theme.Normal, line, p.Text, Theme.Left);
+            TextRenderer.DrawText(g, Value, Theme.Small, line, p.Muted, Theme.Right);
+            if (Hint != null)
+                TextRenderer.DrawText(g, Hint, Theme.Small, new Rectangle(line.X, Theme.S(24), line.Width, Height - Theme.S(24)), p.Muted, Theme.Wrap);
+        }
+    }
+
     // --- the one button: focus mode -----------------------------------------------------
     class Dial : Control
     {
@@ -1484,7 +1758,7 @@ namespace Loaleo
     class Caption : Control
     {
         public Font TextFont = Theme.Normal;
-        public bool Muted, Link, Left0;
+        public bool Muted, Link, Left0, Wrap;
         bool hover;
 
         public Caption(bool link)
@@ -1506,7 +1780,8 @@ namespace Loaleo
             Palette p = Theme.P;
             e.Graphics.Clear(p.Bg);
             Color c = hover ? p.Text : Muted ? p.Muted : p.Text;
-            TextRenderer.DrawText(e.Graphics, Text, TextFont, ClientRectangle, c, Left0 ? Theme.Left : Theme.Center);
+            TextRenderer.DrawText(e.Graphics, Text, TextFont, ClientRectangle, c,
+                Wrap ? (Theme.Wrap | TextFormatFlags.HorizontalCenter) : Left0 ? Theme.Left : Theme.Center);
         }
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
@@ -1815,10 +2090,12 @@ namespace Loaleo
             KeyDown += OnKey;
             FormClosing += delegate { SavePosition(); };
             Activated += delegate { if (view == "main") Rebuild(); };
+            jobTimer.Tick += delegate { PollJob(); };
 
             ReadTasks();
             ApplyTheme();
             ShowView("main");
+            AttachRunningJob();
 
             timer.Interval = 1000;
             timer.Tick += delegate
@@ -2049,6 +2326,7 @@ namespace Loaleo
                 case "battery": BuildBattery(); break;
                 case "startup": BuildStartup(); break;
                 case "update": BuildUpdate(); break;
+                case "job": BuildJob(); break;
                 default: BuildMain(); break;
             }
             body.ResumeLayout();
@@ -2083,11 +2361,11 @@ namespace Loaleo
             // quiet hint: restart / C: almost full / days without restart
             bool toCleanup;
             string hint = Hints.Current(freeGb, used, out toCleanup);
-            var sub = new Caption(toCleanup);
+            var sub = new Caption(false);
             sub.Muted = true;
             sub.TextFont = Theme.Small;
             sub.Text = hint ?? (Hotkey.Installed ? L.T("focus.key") : "");
-            if (toCleanup) sub.Click += delegate { ShowMessage(null); ShowView("cleanup"); };
+            if (job != null && !job.Finished) sub.Text = L.F("job.running." + job.Kind, job.Percent);
             Add(sub, Theme.S(20), 0);
 
             lastMute = Sound.Muted;
@@ -2097,7 +2375,7 @@ namespace Loaleo
             string[] names = { L.T("link.check"), L.T("link.cleanup"), L.T("link.more") };
             EventHandler[] acts = {
                 delegate { StartCheck(); },
-                delegate { ShowMessage(null); ShowView("cleanup"); },
+                delegate { if (job != null && !job.Finished && job.Kind == "cleanup") ShowView("job"); else { ShowMessage(null); ShowView("cleanup"); } },
                 delegate { ShowMessage(null); ShowView("settings"); } };
             int gap = Theme.S(28), total = -gap;
             var widths = new int[3];
@@ -2130,10 +2408,13 @@ namespace Loaleo
         void BuildCleanup()
         {
             AddCaption(L.T("caption.cleanup"));
-            AddNote(L.F("cleanup.last", LastCleanupText()), Theme.S(12));
-            AddRow(L.T("cleanup.auto"), null, null, delegate { StartCleanup(true); });
-            AddRow(L.T("cleanup.steps"), null, null, delegate { StartCleanup(false); });
-            AddNote(L.T("cleanup.note"), Theme.S(14));
+            y += Theme.S(40);
+            var ring = new Ring();
+            ring.Idle = true;
+            Add(ring, Theme.S(180), Theme.S(18));
+            AddHint(L.F("cleanup.last", LastCleanupText()), Theme.S(22));
+            AddPills(new[] { L.T("cleanup.go.auto") }, new EventHandler[] { delegate { StartCleanup(true); } }, 0);
+            AddPills(new[] { L.T("cleanup.go.steps") }, new EventHandler[] { delegate { StartCleanup(false); } }, -1);
             AddRow(L.T("back"), null, null, delegate { ShowView("main"); });
         }
 
@@ -2144,12 +2425,11 @@ namespace Loaleo
             hk.Seg = Hotkey.Installed ? 1 : 0;
             int n = Rules.ActiveCount();
             AddRow(L.T("set.rules"), null, n > 0 ? L.F("set.rules.active", n) : L.T("set.off"),
-                delegate { ShowMessage(L.T("rules.intro")); ShowView("rules"); });
+                delegate { ShowMessage(null); ShowView("rules"); });
             AddRow(L.T("set.auto"), null, null, delegate { ShowMessage(null); ShowView("auto"); });
             AddRow(L.T("set.lang"), null, L.Code == "en" ? "English" : "Deutsch", delegate { ToggleLanguage(); });
             y += Theme.S(6);
             AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("main"); });
-            AddNote(L.T("set.uninstall"), 0);
         }
 
         void BuildAutomation()
@@ -2162,7 +2442,6 @@ namespace Loaleo
             u.Seg = tasks[App.UpdateTask] ? 1 : 0;
             u.Enabled = !busy;
             AddRow(L.T("auto.github"), null, L.T("upd.mode." + Updater.Mode), delegate { CycleUpdateMode(); });
-            AddNote(L.T("auto.note"), Theme.S(14));
             AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("settings"); });
         }
 
@@ -2233,7 +2512,7 @@ namespace Loaleo
                 {
                     Startup.SetEnabled(it.Location, it.Name, on);
                     it.Enabled = Startup.IsEnabledNow(it.Location, it.Name);
-                    ShowMessage(L.F(it.Enabled ? "msg.startup.on" : "msg.startup.off", it.Display));
+                    ShowMessage(null);
                 }
                 catch (Exception ex) { App.Log("startup-set", ex); ShowMessage(L.T("msg.failed")); }
                 Rebuild();
@@ -2254,7 +2533,7 @@ namespace Loaleo
                     Process p = Process.Start(psi);
                     p.WaitForExit();
                     it.Enabled = Startup.IsEnabledNow(it.Location, it.Name);
-                    result = it.Enabled == on ? L.F(on ? "msg.startup.on" : "msg.startup.off", it.Display) : L.T("msg.failed");
+                    result = it.Enabled == on ? null : L.T("msg.failed");
                 }
                 catch (Win32Exception) { result = L.T("msg.declined"); }
                 catch (Exception ex) { App.Log("startup-admin", ex); result = L.T("msg.failed"); }
@@ -2320,7 +2599,6 @@ namespace Loaleo
             {
                 Add(chart, Theme.S(92), Theme.S(8));
                 chart.SetBounds(Theme.S(15), chart.Top, body.ClientSize.Width - Theme.S(30), chart.Height);
-                AddNote(L.T("bat.note"), Theme.S(14));
             }
             else AddNote(L.T(batteryLoading ? "bat.loading" : "bat.nohistory"), Theme.S(14));
 
@@ -2380,9 +2658,9 @@ namespace Loaleo
         {
             AddCaption(L.T("winget.caption"));
             AddNote(L.T("winget.why"), Theme.S(14));
-            var r = AddRow(L.T("winget.install"), null, null, delegate { InstallWinget(); });
-            r.Enabled = !busy;
-            AddRow(L.T("winget.later"), null, null, delegate { ShowMessage(null); ShowView("auto"); });
+            AddPills(new[] { L.T("winget.install"), L.T("winget.later") },
+                     new EventHandler[] { delegate { InstallWinget(); }, delegate { ShowMessage(null); ShowView("auto"); } }, 0);
+            AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("auto"); });
         }
 
         void BuildRules()
@@ -2407,25 +2685,7 @@ namespace Loaleo
             bool? r = Sound.Toggle();
             lastMute = r;
             UpdateFocusRow();
-            if (r == true) ShowMessage(L.T("msg.focus.on"));
-            else if (r == false) ShowMessage(L.T("msg.focus.off"));
-        }
-
-        void StartCheck()
-        {
-            try { App.RunVisible("Check.ps1", ""); ShowMessage(L.T("msg.check")); }
-            catch (Exception ex) { App.Log("check", ex); ShowMessage(L.T("msg.failed")); }
-        }
-
-        void StartCleanup(bool auto)
-        {
-            try
-            {
-                App.RunHidden("Clean-CDrive.ps1", auto ? "-Auto" : "");
-                ShowView("main");
-                ShowMessage(L.T("msg.cleanup"));
-            }
-            catch (Exception ex) { App.Log("cleanup", ex); ShowMessage(L.T("msg.failed")); }
+            if (r != null) ShowMessage(null);
         }
 
         void ToggleHotkey()
@@ -2597,6 +2857,318 @@ namespace Loaleo
 
         string updateVersion, updateDismissed;
 
+        // ---------------------------------------------------------------- jobs
+        Job job;
+        Ring jobRing;
+        Caption jobLabel, jobSub;
+        string jobShape;
+        readonly System.Windows.Forms.Timer jobTimer = new System.Windows.Forms.Timer();
+
+        void BeginJob(Job j)
+        {
+            job = j;
+            jobShape = null;
+            ShowMessage(null);
+            ShowView("job");
+            jobTimer.Interval = 300;
+            jobTimer.Start();
+        }
+
+        void PollJob()
+        {
+            if (job == null) { jobTimer.Stop(); return; }
+            bool changed = job.Poll();
+            if (!job.Seen && !job.Finished && (DateTime.UtcNow - job.Started).TotalSeconds > 90)
+            {
+                job.Failed = true; changed = true;   // the script never started
+            }
+            if (jobRing != null && !jobRing.IsDisposed && jobRing.Spin >= 0) { jobRing.Spin = (jobRing.Spin + 1) % 24; jobRing.Invalidate(); }
+            if (job.Finished) jobTimer.Stop();
+            if (!changed) return;
+            if (view == "job")
+            {
+                if (JobShape() == jobShape) UpdateJobInPlace(); else Rebuild();
+            }
+            else if (view == "main") Rebuild();
+        }
+
+        // the page is rebuilt only when its layout changes (question, done); otherwise just the texts
+        string JobShape() { return (job.Finished ? "end" : job.AskId != null ? "ask" + job.AskId : "run") + (job.Cancelling ? "c" : "") + (job.Seen ? "s" : ""); }
+
+        string JobStepText()
+        {
+            if (job.Cancelling) return L.T("job.cancelling");
+            if (!job.Seen) return L.T(job.Kind == "check" ? "job.starting" : "job.waiting");
+            if (job.StepText != "") return job.StepText;
+            return L.T(job.Kind == "updates" ? "upd.searching" : "job.starting");
+        }
+
+        void UpdateJobInPlace()
+        {
+            if (jobRing == null || jobRing.IsDisposed) { Rebuild(); return; }
+            bool spin = !job.Seen || job.Total == 0;
+            jobRing.Fraction = job.Total > 0 ? (float)job.Step / job.Total : 0f;
+            if (spin && jobRing.Spin < 0) jobRing.Spin = 0;
+            if (!spin) jobRing.Spin = -1;
+            jobRing.Center = spin ? "" : job.Percent + " %";
+            jobRing.Invalidate();
+            if (jobLabel != null) jobLabel.Text = JobStepText();
+            if (jobSub != null) jobSub.Text = job.Total > 0 ? L.F("job.step", job.Step, job.Total) : "";
+        }
+
+        // ---------------------------------------------------------------- start
+        void StartCheck()
+        {
+            if (job != null && !job.Finished) { ShowView("job"); return; }
+            try
+            {
+                var j = new Job("check", App.InState("progress-check.txt"), null);
+                try { File.Delete(j.ProgressPath); } catch { }
+                App.RunHidden("Check.ps1", "-Progress \"" + j.ProgressPath + "\"");
+                BeginJob(j);
+            }
+            catch (Exception ex) { App.Log("check", ex); ShowMessage(L.T("msg.failed")); }
+        }
+
+        void StartCleanup(bool auto)
+        {
+            if (job != null && !job.Finished) { ShowView("job"); return; }
+            var j = new Job("cleanup", Path.Combine(App.SecureDir, "progress\\cleanup.txt"), App.InState("answers-cleanup.txt"));
+            StartElevated(j, "--run Clean-CDrive.ps1 -Progress" + (auto ? " -Auto" : "") + " -Answers \"" + j.AnswerPath + "\"", null);
+        }
+
+        void StartUpdates()
+        {
+            if (job != null && !job.Finished) { ShowView("job"); return; }
+            if (!Winget.Installed()) { ShowMessage(L.T("upd.nowinget")); return; }
+            var j = new Job("updates", Path.Combine(App.SecureDir, "progress\\updates.txt"), null);
+            StartElevated(j, "--run Update-Apps.ps1", Tasks.Exists(App.UpdateTask) ? App.UpdateTask : null);
+        }
+
+        // with the silent task: no prompt; otherwise one admin prompt, then no window
+        void StartElevated(Job j, string args, string task)
+        {
+            BeginJob(j);
+            var t = new Thread(delegate()
+            {
+                string error = null;
+                try
+                {
+                    if (task != null) Tasks.Run(task);
+                    else
+                    {
+                        var psi = new ProcessStartInfo(App.Exe, args);
+                        psi.Verb = "runas";
+                        psi.UseShellExecute = true;
+                        psi.WindowStyle = ProcessWindowStyle.Hidden;
+                        Process.Start(psi);
+                    }
+                    j.Started = DateTime.UtcNow;
+                }
+                catch (Win32Exception) { error = L.T("msg.declined"); }
+                catch (Exception ex) { App.Log("start-" + j.Kind, ex); error = L.T("msg.failed"); }
+                if (error == null) return;
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (job != j) return;
+                        job = null;
+                        jobTimer.Stop();
+                        ShowView(j.Kind == "cleanup" ? "cleanup" : "main");
+                        ShowMessage(error);
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // a cleanup started by the monthly reminder is still running -> show it
+        void AttachRunningJob()
+        {
+            foreach (string kind in new[] { "cleanup", "updates" })
+            {
+                string path = Path.Combine(App.SecureDir, "progress\\" + kind + ".txt");
+                try
+                {
+                    if (!File.Exists(path)) continue;
+                    DateTime w = File.GetLastWriteTimeUtc(path);
+                    if ((DateTime.UtcNow - w).TotalMinutes > 3) continue;
+                    var j = new Job(kind, path, null);
+                    j.Started = w.AddMinutes(-60);
+                    j.Poll();
+                    if (j.Seen && !j.Finished) { BeginJob(j); return; }
+                }
+                catch (Exception ex) { App.Log("attach", ex); }
+            }
+        }
+
+        // ---------------------------------------------------------------- page
+        void BuildJob()
+        {
+            if (job == null) { view = "main"; BuildMain(); return; }
+            AddCaption(L.T("job.title." + job.Kind));
+            AddRow(L.T("back"), null, null, delegate { if (job != null && job.Finished) FinishJob(); else ShowView("main"); });
+            jobShape = JobShape();
+            jobRing = null; jobLabel = jobSub = null;
+
+            if (job.Done && job.Kind == "check") { BuildCheckResult(); return; }
+
+            y = Theme.S(12);
+            jobRing = new Ring();
+            Add(jobRing, Theme.S(220), Theme.S(12));
+            jobLabel = new Caption(false);
+            jobLabel.TextFont = Theme.Title;
+            Add(jobLabel, Theme.S(28), Theme.S(2));
+
+            if (job.Failed)
+            {
+                jobRing.Fraction = 0;
+                jobLabel.Text = L.T("job.error");
+                AddHint(job.Error ?? "", Theme.S(24));
+                AddPills(new[] { L.T("job.done") }, new EventHandler[] { delegate { FinishJob(); } }, 0);
+                return;
+            }
+            if (job.Done)
+            {
+                jobRing.Done = true;
+                BuildDoneText();
+                AddPills(new[] { L.T("job.done") }, new EventHandler[] { delegate { FinishJob(); } }, 0);
+                return;
+            }
+
+            jobSub = new Caption(false);
+            jobSub.Muted = true;
+            jobSub.TextFont = Theme.Small;
+            Add(jobSub, Theme.S(20), Theme.S(18));
+            UpdateJobInPlace();
+
+            if (job.AskId != null && !job.Cancelling)
+            {
+                jobSub.Text = "";
+                AddHint(job.AskText, Theme.S(14), Theme.Normal, false);
+                if (job.AskKind == "choice" && job.AskOptions.Count > 0)
+                {
+                    var names = new List<string>(); var acts = new List<EventHandler>();
+                    foreach (string[] o in job.AskOptions) { string key = o[0]; names.Add(o[1]); acts.Add(delegate { job.Answer(key); Rebuild(); }); }
+                    AddPills(names.ToArray(), acts.ToArray(), -1);   // a choice: none looks recommended
+                }
+                else
+                    AddPills(new[] { L.T("job.yes"), L.T("job.no") },
+                             new EventHandler[] { delegate { job.Answer("yes"); Rebuild(); }, delegate { job.Answer("no"); Rebuild(); } }, 0);
+            }
+
+            // cancel: at the bottom, outlined
+            if (job.Kind != "updates" && job.AnswerPath != null && !job.Cancelling && job.Seen)
+            {
+                var c = new Pill();
+                c.Text = L.T("job.cancel");
+                c.Click += delegate { job.Cancel(); Rebuild(); };
+                int w = TextRenderer.MeasureText(c.Text, Theme.Bold).Width + Theme.S(48), h = Theme.S(38);
+                c.SetBounds((body.ClientSize.Width - w) / 2, body.ClientSize.Height - h, w, h);
+                c.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                body.Controls.Add(c);
+            }
+        }
+
+        void BuildDoneText()
+        {
+            double v;
+            if (job.Kind == "cleanup")
+            {
+                double freed = double.TryParse(job.R("freed"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : 0;
+                double free = double.TryParse(job.R("free"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : 0;
+                jobLabel.Text = job.R("cancelled") == "1" ? L.T("job.cancelled")
+                              : freed >= 0.1 ? L.F("job.cleanup.freed", freed.ToString("0.0")) : L.T("job.cleanup.nothing");
+                AddHint(L.F("job.cleanup.free", free.ToString("0.0")), Theme.S(14));
+                if (job.Lines.Count > 0)
+                {
+                    AddCaption(L.T("job.large"));
+                    for (int i = 0; i < Math.Min(5, job.Lines.Count); i++) AddNote(job.Lines[i], Theme.S(2));
+                    y += Theme.S(12);
+                }
+                else y += Theme.S(10);
+            }
+            else
+            {
+                int n; int.TryParse(job.R("apps"), out n);
+                jobLabel.Text = n > 0 ? L.F("job.updates.done", n) : L.T("job.updates.none");
+                AddHint(n > 0 && job.R("code") != "0" ? L.T("job.updates.some") : "", Theme.S(24));
+            }
+        }
+
+        void BuildCheckResult()
+        {
+            int issues; int.TryParse(job.R("issues"), out issues);
+            var head = new Caption(false);
+            head.TextFont = Theme.Title;
+            head.Text = issues == 0 ? L.T("job.check.ok") : L.F("job.check.issues", issues);
+            y = Theme.S(6);
+            Add(head, Theme.S(30), Theme.S(10));
+            foreach (string[] it in job.Items)
+            {
+                var r = new ResultLine();
+                r.Level = it[0]; r.Label = it[1]; r.Value = it[2]; r.Hint = it[3];
+                Add(r, r.Needed(body.ClientSize.Width), Theme.S(2));
+            }
+            y += Theme.S(14);
+            int apps; int.TryParse(job.R("apps"), out apps);
+            var names = new List<string>(); var acts = new List<EventHandler>();
+            if (job.R("wu") == "1") { names.Add(L.T("job.check.wu")); acts.Add(delegate { try { Process.Start("ms-settings:windowsupdate"); } catch { } }); }
+            if (apps > 0) { names.Add(L.F("job.check.apps", apps)); acts.Add(delegate { job = null; StartUpdates(); }); }
+            if (names.Count > 0) AddPills(names.ToArray(), acts.ToArray(), names.Count - 1);
+        }
+
+        void FinishJob()
+        {
+            job = null;
+            jobTimer.Stop();
+            ShowView("main");
+        }
+
+        // pills in one row, centred; "primary" is the filled one (-1: none)
+        void AddPills(string[] names, EventHandler[] acts, int primary)
+        {
+            int w = body.ClientSize.Width, gap = Theme.S(10), h = Theme.S(40);
+            var widths = new int[names.Length];
+            int total = -gap;
+            int padX = Theme.S(names.Length >= 3 ? 26 : 40), minW = Theme.S(names.Length >= 3 ? 90 : 110);
+            if (names.Length >= 3) gap = Theme.S(8);
+            for (int i = 0; i < names.Length; i++) { widths[i] = Math.Max(minW, TextRenderer.MeasureText(names[i], Theme.Bold).Width + padX); total += widths[i] + gap; }
+            bool stack = total > w - Theme.S(30);
+            int x = (w - total) / 2;
+            for (int i = 0; i < names.Length; i++)
+            {
+                var pill = new Pill();
+                pill.Text = names[i];
+                pill.Primary = i == primary;
+                pill.Click += acts[i];
+                if (stack) { int pw = w - Theme.S(30); pill.SetBounds(Theme.S(15), y, pw, h); y += h + Theme.S(8); }
+                else { pill.SetBounds(x, y, widths[i], h); x += widths[i] + gap; }
+                body.Controls.Add(pill);
+            }
+            if (!stack) y += h + Theme.S(8);
+        }
+
+        // a quiet hint: centred grey text, no hover, not clickable
+        void AddHint(string text, int gapAfter) { AddHint(text, gapAfter, Theme.Small, true); }
+
+        void AddHint(string text, int gapAfter, Font font, bool muted)
+        {
+            if (string.IsNullOrEmpty(text)) { y += gapAfter; return; }
+            var c = new Caption(false);
+            c.TextFont = font;
+            c.Muted = muted;
+            c.Text = text;
+            int h = TextRenderer.MeasureText(text, font, new Size(body.ClientSize.Width - Theme.S(30), 1000), Theme.Wrap).Height + Theme.S(4);
+            c.Wrap = true;
+            c.SetBounds(Theme.S(15), y, body.ClientSize.Width - Theme.S(30), h);
+            body.Controls.Add(c);
+            y += h + gapAfter;
+        }
+
         // "Version x is here - install now?" as its own small page
         void AskUpdate(string v)
         {
@@ -2619,16 +3191,8 @@ namespace Loaleo
             note.Muted = true;
             note.Text = L.F("update.note", App.Version);
             Add(note, Theme.S(20), Theme.S(28));
-            var go = AddRow(L.T("update.install"), null, null, delegate { InstallUpdate(); });
-            go.Filled = true;
-            go.Centered = true;
-            go.Enabled = !busy;
-            var later = new Caption(true);
-            later.Muted = true;
-            later.TextFont = Theme.Normal;
-            later.Text = L.T("update.later");
-            later.Click += delegate { LaterUpdate(); };
-            Add(later, Theme.S(36), 0);
+            AddPills(new[] { L.T("update.install"), L.T("update.later") },
+                     new EventHandler[] { delegate { InstallUpdate(); }, delegate { LaterUpdate(); } }, 0);
             AddRow(L.T("back"), null, null, delegate { LaterUpdate(); });
         }
 
@@ -2717,7 +3281,7 @@ namespace Loaleo
                     break;
                 case "settings":
                     if (key == "1") ToggleHotkey();
-                    else if (key == "2") { ShowMessage(L.T("rules.intro")); ShowView("rules"); }
+                    else if (key == "2") { ShowMessage(null); ShowView("rules"); }
                     else if (key == "3") { ShowMessage(null); ShowView("auto"); }
                     else if (key == "4") ToggleLanguage();
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
@@ -2728,6 +3292,10 @@ namespace Loaleo
                     else if (key == "right") NextStartupPage(1);
                     else if (key == "left") NextStartupPage(-1);
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("main"); }
+                    else handled = false;
+                    break;
+                case "job":
+                    if (key == "0" || key == "esc") { if (job != null && job.Finished) FinishJob(); else ShowView("main"); }
                     else handled = false;
                     break;
                 case "update":

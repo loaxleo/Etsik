@@ -79,8 +79,8 @@ function Remove-Cleanup {
 
 function Install-Updates {
     Copy-SecureFiles
-    # Visible on purpose: you see the updates run
-    $action = New-ScheduledTaskAction -Execute $PsExe -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$SecureDir\Update-Apps.ps1`""
+    # No window: the app shows the progress
+    $action = New-ScheduledTaskAction -Execute $SecureExe -Argument '--run Update-Apps.ps1' -WorkingDirectory $SecureDir
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Highest
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
                 -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
@@ -100,7 +100,13 @@ foreach ($a in ($Actions -split '[,\s]+' | Where-Object { $_ })) {
             'remove-cleanup'  { Remove-Cleanup }
             'install-updates' { Install-Updates }
             'remove-updates'  { Remove-Updates }
-            'refresh'         { if (Test-Path -LiteralPath $SecureDir) { Copy-SecureFiles } }
+            'refresh' {
+                if (Test-Path -LiteralPath $SecureDir) {
+                    Copy-SecureFiles
+                    # tasks from older versions -> current action (no window)
+                    if (Get-ScheduledTask -TaskName $UpdateTask -ErrorAction SilentlyContinue) { Install-Updates }
+                }
+            }
             'remove-all' {
                 Remove-Cleanup
                 Remove-Updates
