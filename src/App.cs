@@ -20,7 +20,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.3.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
 
 namespace Loaleo
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.2";
+        public const string Version = "6.3";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -1124,7 +1124,7 @@ namespace Loaleo
         {
             c.MouseDown += delegate(object s, MouseEventArgs e)
             {
-                if (e.Button != MouseButtons.Left) return;
+                if (e.Button != MouseButtons.Left || c.Cursor == Cursors.Hand) return;   // clickable: no drag
                 Form f = c.FindForm();
                 if (f == null) return;
                 ReleaseCapture();
@@ -1360,6 +1360,7 @@ namespace Loaleo
         public int Step, Total;
         public string StepText = "";
         public readonly List<string[]> Items = new List<string[]>();   // level, label, value, hint
+        public readonly List<string[]> Todos = new List<string[]>();   // id, value: what "do it all" can fix
         public readonly List<string> Lines = new List<string>();
         public string AskId, AskKind, AskText;
         public readonly List<string[]> AskOptions = new List<string[]>();
@@ -1415,7 +1416,7 @@ namespace Loaleo
             switch (f[0])
             {
                 case "START":
-                    Seen = true; Step = Total = 0; StepText = ""; Items.Clear(); Lines.Clear(); Result.Clear(); AskId = null;
+                    Seen = true; Step = Total = 0; StepText = ""; Items.Clear(); Todos.Clear(); Lines.Clear(); Result.Clear(); AskId = null;
                     break;
                 case "STEP":
                     if (f.Length >= 4) { int.TryParse(f[1], out Step); int.TryParse(f[2], out Total); StepText = f[3]; }
@@ -1429,6 +1430,9 @@ namespace Loaleo
                     break;
                 case "LIST":
                     if (f.Length >= 2) Lines.Add(f[1]);
+                    break;
+                case "TODO":
+                    if (f.Length >= 2) Todos.Add(new[] { f[1], f.Length >= 3 ? f[2] : "" });
                     break;
                 case "ASK":
                     if (f.Length >= 4)
@@ -1582,6 +1586,8 @@ namespace Loaleo
     {
         public string Level = "OK", Label = "", Value = "", Hint;
         public bool Issue { get { return Level == "BAD" || Level == "WARN"; } }
+        public int Box = -1;   // 0/1: a tick box instead of the dot (clickable)
+        protected override void OnClick(EventArgs e) { if (Box >= 0) { Box = 1 - Box; Invalidate(); } base.OnClick(e); }
 
         public ResultLine()
         {
@@ -1616,7 +1622,21 @@ namespace Loaleo
             g.Clear(p.Bg);
             int x = Theme.S(15), d = Theme.S(6), lh = Line, sh = SmallLine;
             Color label = Issue ? p.Text : p.Muted;
-            if (Issue)
+            if (Box >= 0)
+            {
+                int bs = Theme.S(13), by = (lh - bs) / 2, bx = x - Theme.S(2);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = Theme.Round(new RectangleF(bx, by, bs, bs), Theme.S(4)))
+                {
+                    if (Box == 1) using (var br = new SolidBrush(Theme.Led)) g.FillPath(br, path);
+                    else using (var pen = new Pen(p.Muted, Theme.S(1.5f))) g.DrawPath(pen, path);
+                }
+                if (Box == 1)
+                    using (var pen = new Pen(p.Bg, Theme.S(1.8f)))
+                        g.DrawLines(pen, new[] { new PointF(bx + bs * 0.22f, by + bs * 0.52f), new PointF(bx + bs * 0.43f, by + bs * 0.72f), new PointF(bx + bs * 0.8f, by + bs * 0.28f) });
+                g.SmoothingMode = SmoothingMode.Default;
+            }
+            else if (Issue)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var b = new SolidBrush(Theme.Led)) g.FillEllipse(b, x + Theme.S(1), (lh - d) / 2, d, d);
@@ -2974,6 +2994,7 @@ namespace Loaleo
             if (job.Failed)
             {
                 job = null;
+                runQueue.Clear();
                 ShowMessage(L.T("job.error"));
                 if (view == "main") Rebuild();
                 return;
@@ -2982,7 +3003,7 @@ namespace Loaleo
             {
                 // the summary stays a moment, then the button is back to normal
                 doneShown = true;
-                doneTimer.Interval = 7000;
+                doneTimer.Interval = runQueue.Count > 0 ? 3000 : 7000;
                 doneTimer.Start();
             }
             if (view == "main") { if (!UpdateMainJob()) Rebuild(); }
@@ -3194,44 +3215,89 @@ namespace Loaleo
             }
         }
 
+        // only what can be done from here, in the order it gets done; Windows Update is opt-in
+        static readonly string[] TodoOrder = { "cleanup", "apps", "av", "disk", "startup", "wu" };
+
         void BuildCheckResult()
         {
-            int issues; int.TryParse(job.R("issues"), out issues);
+            var todos = new List<string[]>();
+            foreach (string id in TodoOrder)
+                foreach (string[] td in job.Todos) if (td[0] == id) { todos.Add(td); break; }
             y = Theme.S(4);
             var num = new Caption(false);
             num.TextFont = Theme.Big;
-            num.Text = issues.ToString();
+            num.Text = todos.Count.ToString();
             Add(num, TextRenderer.MeasureText("0", Theme.Big).Height, 0);
             var sub = new Caption(false);
             sub.Muted = true;
-            sub.Text = issues == 0 ? L.T("job.check.ok") : issues == 1 ? L.T("job.check.one") : L.F("job.check.issues", issues);
-            Add(sub, Theme.S(20), Theme.S(18));
-            for (int pass = 0; pass < 2; pass++)
+            sub.Text = todos.Count == 0 ? L.T("job.check.ok") : todos.Count == 1 ? L.T("job.check.one") : L.T("job.check.issues");
+            Add(sub, Theme.S(20), Theme.S(22));
+            ResultLine wuLine = null;
+            foreach (string[] td in todos)
             {
-                bool any = false;
-                foreach (string[] it in job.Items)
+                var r = new ResultLine();
+                r.Level = "WARN";
+                string v = td[1];
+                switch (td[0])
                 {
-                    var r = new ResultLine();
-                    r.Level = it[0]; r.Label = it[1]; r.Value = it[2]; r.Hint = r.Issue ? it[3] : null;
-                    if (r.Issue != (pass == 0)) continue;
-                    any = true;
-                    Add(r, r.Needed(body.ClientSize.Width), Theme.S(pass == 0 ? 6 : 1));
+                    case "cleanup": r.Label = L.T("todo.cleanup"); r.Value = L.F("todo.cleanup.value", v); break;
+                    case "apps": r.Label = L.T("todo.apps"); r.Value = v; break;
+                    case "av": r.Label = L.T(v == "off" ? "todo.av.off" : "todo.av.old"); r.Value = ""; break;
+                    case "disk": r.Label = L.T("todo.disk"); r.Value = L.T("todo.disk.value"); break;
+                    case "startup": r.Label = L.T("todo.startup"); r.Value = v; break;
+                    case "wu":
+                        r.Label = L.T("todo.wu"); r.Value = v == "restart" ? L.T("todo.wu.restart") : v;
+                        r.Box = todos.Count == 1 ? 1 : 0; r.Cursor = Cursors.Hand; wuLine = r;
+                        break;
                 }
-                if (pass == 0 && any) y += Theme.S(14);
+                Add(r, r.Needed(body.ClientSize.Width), Theme.S(8));
             }
-            y += Theme.S(14);
-            int apps; int.TryParse(job.R("apps"), out apps);
-            var names = new List<string>(); var acts = new List<EventHandler>();
-            if (job.R("wu") == "1") { names.Add(L.T("job.check.wu")); acts.Add(delegate { try { Process.Start("ms-settings:windowsupdate"); } catch { } }); }
-            if (apps > 0) { names.Add(L.F("job.check.apps", apps)); acts.Add(delegate { job = null; jobTimer.Stop(); StartUpdates(); }); }
-            if (names.Count > 0) AddPills(names.ToArray(), acts.ToArray(), names.Count - 1);
+            if (todos.Count == 0) return;
+            y += Theme.S(16);
+            ResultLine wu = wuLine;
+            AddPills(new[] { L.T("todo.run") }, new EventHandler[] { delegate
+            {
+                runQueue.Clear();
+                foreach (string[] td in todos)
+                    if (td[0] != "wu" || (wu != null && wu.Box == 1)) runQueue.Add(td[0]);
+                job = null; jobTimer.Stop();
+                RunNext();
+            } }, 0);
+        }
+
+        // "do it all": one after the other; the jobs run on the main screen
+        readonly List<string> runQueue = new List<string>();
+
+        static void OpenUri(string uri) { try { Process.Start(uri); } catch (Exception ex) { App.Log("open", ex); } }
+
+        void RunNext()
+        {
+            bool startup = false;
+            while (runQueue.Count > 0)
+            {
+                string id = runQueue[0];
+                runQueue.RemoveAt(0);
+                switch (id)
+                {
+                    case "cleanup": StartCleanup(true); return;
+                    case "apps": if (Winget.Installed()) { StartUpdates(); return; } break;
+                    case "av": OpenUri("windowsdefender:"); break;
+                    case "disk": OpenUri("ms-settings:backup"); break;
+                    case "wu": OpenUri("ms-settings:windowsupdate-action"); break;
+                    case "startup": startup = true; break;
+                }
+            }
+            ShowView(startup ? "startup" : "main");   // the startup list needs choices, so it comes last
         }
 
         void FinishJob()
         {
+            bool goOn = job != null && job.Done && job.R("cancelled") != "1" && !job.Cancelling;
             job = null;
             jobTimer.Stop();
             doneTimer.Stop();
+            if (goOn && runQueue.Count > 0) { RunNext(); return; }
+            runQueue.Clear();
             ShowView("main");
         }
 

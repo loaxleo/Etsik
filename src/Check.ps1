@@ -46,7 +46,7 @@ $freeGB = [math]::Round($disk.FreeSpace / 1GB, 1)
 $pct    = [math]::Round($disk.FreeSpace / $disk.Size * 100)
 $lvl    = if ($pct -lt 10) { 'BAD' } elseif ($pct -lt 20) { 'WARN' } else { 'OK' }
 Write-Status (T 'chk.free') (T 'chk.free.value' $freeGB $pct) $lvl
-if ($lvl -ne 'OK') { Write-Hint (T 'chk.free.hint') }
+if ($lvl -ne 'OK') { Write-Hint (T 'chk.free.hint'); Send-Progress 'TODO' 'cleanup' $freeGB }
 
 # --- Disks ------------------------------------------------------------------------
 Step 2 (T 'chk.disk')
@@ -54,6 +54,7 @@ foreach ($pd in Get-PhysicalDisk -ErrorAction SilentlyContinue) {
     $lvl = if ($pd.HealthStatus -eq 'Healthy') { 'OK' } else { 'BAD' }
     $state = if ($lvl -eq 'OK') { T 'chk.disk.ok' } else { T 'chk.disk.bad' $pd.HealthStatus }
     Write-Status (T 'chk.disk') "$($pd.FriendlyName): $state" $lvl
+    if ($lvl -ne 'OK') { Send-Progress 'TODO' 'disk' '' }
 }
 
 # --- Memory -----------------------------------------------------------------------
@@ -103,8 +104,8 @@ if ($bat) {
 Step 6 (T 'chk.av')
 try {
     $mp = Get-MpComputerStatus -ErrorAction Stop
-    if (-not $mp.RealTimeProtectionEnabled) { Write-Status (T 'chk.av') (T 'chk.av.off') 'BAD' }
-    elseif ($mp.AntivirusSignatureAge -gt 3) { Write-Status (T 'chk.av') (T 'chk.av.old' $mp.AntivirusSignatureAge) 'WARN' }
+    if (-not $mp.RealTimeProtectionEnabled) { Write-Status (T 'chk.av') (T 'chk.av.off') 'BAD'; Send-Progress 'TODO' 'av' 'off' }
+    elseif ($mp.AntivirusSignatureAge -gt 3) { Write-Status (T 'chk.av') (T 'chk.av.old' $mp.AntivirusSignatureAge) 'WARN'; Send-Progress 'TODO' 'av' 'old' }
     else { Write-Status (T 'chk.av') (T 'chk.av.ok') 'OK' }
 } catch {
     Write-Status (T 'chk.av') (T 'chk.av.unknown') 'INFO'
@@ -114,7 +115,7 @@ try {
 Step 7 (T 'chk.startup')
 $startup = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)
 Write-Status (T 'chk.startup') "$($startup.Count)" $(if ($startup.Count -gt 12) { 'WARN' } else { 'INFO' })
-if ($startup.Count -gt 12) { Write-Hint (T 'chk.startup.hint') }
+if ($startup.Count -gt 12) { Write-Hint (T 'chk.startup.hint'); Send-Progress 'TODO' 'startup' $startup.Count }
 
 # --- Windows Update ----------------------------------------------------------------------
 Step 8 'Windows Update'
@@ -178,6 +179,9 @@ if ($Quiet -and (Get-Command winget -ErrorAction SilentlyContinue)) {
 }
 
 if ($Quiet) {
+    # things the app can do in one go, from least to most interrupting (the app keeps this order)
+    if ($appUpdates -gt 0) { Send-Progress 'TODO' 'apps' $appUpdates }
+    if ($winUpdates -gt 0 -or $rebootPending) { Send-Progress 'TODO' 'wu' $(if ($winUpdates -gt 0) { $winUpdates } else { 'restart' }) }
     Send-Progress 'DONE' "issues=$($script:Issues)" "wu=$([int]($winUpdates -gt 0 -or $rebootPending))" "apps=$appUpdates"
     exit
 }
