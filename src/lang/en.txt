@@ -409,3 +409,4 @@ todo.startup=Trim startup apps
 todo.wu=Windows Update
 todo.wu.restart=restart
 todo.run=Do it all
+update.line=Install version {0}

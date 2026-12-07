@@ -20,7 +20,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.4.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
 
 namespace Loaleo
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.3";
+        public const string Version = "6.4";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -901,15 +901,18 @@ namespace Loaleo
         public static string Check(bool now)
         {
             if (Mode == "off" && !now) return null;
-            string today = DateTime.Now.ToString("yyyy-MM-dd");
-            if (!now && Settings.Get("updateChecked", "") == today)
+            string stamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            DateTime last;
+            bool recent = DateTime.TryParseExact(Settings.Get("updateCheckedAt", ""), "yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                              System.Globalization.DateTimeStyles.None, out last) && (DateTime.UtcNow - last).TotalHours < 3;
+            if (!now && recent)
             {
                 string known = Settings.Get("updateAvailable", "");
                 return IsNewer(known) ? known : null;
             }
             string url;
             string latest = Latest(out url);
-            Settings.Set("updateChecked", today);
+            Settings.Set("updateCheckedAt", stamp);
             if (latest != null && IsNewer(latest))
             {
                 Settings.Set("updateAvailable", latest);
@@ -1552,32 +1555,22 @@ namespace Loaleo
             base.OnKeyDown(e);
         }
 
+        // text only, like the links on the main screen: the main action in the accent colour
         protected override void OnPaint(PaintEventArgs e)
         {
             Palette p = Theme.P;
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : p.Bg);
-            var r = new RectangleF(Theme.S(1), Theme.S(1), Width - Theme.S(4), Height - Theme.S(4));
-            if (down && Enabled) r.Offset(Theme.S(1), Theme.S(1));
-            float rad = r.Height / 2f;
-            if (Primary)
-                Theme.Card(g, r, rad, down ? p.FaceOn : hover ? Theme.Mix(p.Face, p.ShadowLight, 0.45f) : p.Face, Enabled && !down);
-            else
-            {
-                if (hover && Enabled) Theme.Card(g, r, rad, p.Face, false);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var path = Theme.Round(r, rad))
-                using (var pen = new Pen(p.LedOff, Theme.S(1.5f))) g.DrawPath(pen, path);
-                g.SmoothingMode = SmoothingMode.Default;
-            }
+            Color c = !Enabled ? p.LedOff : Primary ? (hover || down ? Theme.Mix(Theme.Led, p.Text, 0.35f) : Theme.Led) : (hover || down ? p.Text : p.Muted);
+            Rectangle r = ClientRectangle;
+            if (down && Enabled) r.Offset(0, Theme.S(1));
+            TextRenderer.DrawText(g, Text, Theme.Bold, r, c, Theme.Center);
             if (Focused && ShowFocusCues)
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var path = Theme.Round(r, rad))
-                using (var pen = new Pen(p.Muted, Theme.S(1.5f))) g.DrawPath(pen, path);
-                g.SmoothingMode = SmoothingMode.Default;
+                Size s = TextRenderer.MeasureText(Text, Theme.Bold);
+                int ly = r.Top + (r.Height + s.Height) / 2 - Theme.S(1);
+                using (var pen = new Pen(c, Theme.S(1))) g.DrawLine(pen, (Width - s.Width) / 2 + Theme.S(4), ly, (Width + s.Width) / 2 - Theme.S(4), ly);
             }
-            TextRenderer.DrawText(g, Text, Theme.Bold, Rectangle.Round(r), Enabled ? p.Text : p.Muted, Theme.Center);
         }
     }
 
@@ -1842,7 +1835,7 @@ namespace Loaleo
     class Caption : Control
     {
         public Font TextFont = Theme.Normal;
-        public bool Muted, Link, Left0, Wrap;
+        public bool Muted, Link, Left0, Wrap, Accent;
         bool hover;
 
         public Caption(bool link)
@@ -1863,7 +1856,7 @@ namespace Loaleo
         {
             Palette p = Theme.P;
             e.Graphics.Clear(p.Bg);
-            Color c = hover ? p.Text : Muted ? p.Muted : p.Text;
+            Color c = Accent ? (hover ? Theme.Mix(Theme.Led, p.Text, 0.35f) : Theme.Led) : hover ? p.Text : Muted ? p.Muted : p.Text;
             TextRenderer.DrawText(e.Graphics, Text, TextFont, ClientRectangle, c,
                 Wrap ? (Theme.Wrap | TextFormatFlags.HorizontalCenter) : Left0 ? Theme.Left : Theme.Center);
         }
@@ -2173,7 +2166,7 @@ namespace Loaleo
 
             KeyDown += OnKey;
             FormClosing += delegate { SavePosition(); };
-            Activated += delegate { if (view == "main") Rebuild(); };
+            Activated += delegate { if (view == "main") Rebuild(); CheckForUpdateInBackground(); };
             jobTimer.Tick += delegate { PollJob(); };
             doneTimer.Tick += delegate { doneTimer.Stop(); if (job != null && job.Finished) FinishJob(); };
 
@@ -2434,6 +2427,18 @@ namespace Loaleo
             UpdateStats(freeGb);
 
             int w = body.ClientSize.Width;
+            if (updateVersion != null && !MainJobActive)
+            {
+                // a new version: one small line above the knob, a click installs it
+                var up = new Caption(true);
+                up.Accent = true;
+                up.TextFont = Theme.SmallBold;
+                up.Text = L.F("update.line", updateVersion);
+                up.Click += delegate { up.Enabled = false; up.Text = L.T("msg.update.loading"); InstallUpdate(); };
+                int uw = TextRenderer.MeasureText(up.Text, Theme.SmallBold).Width + Theme.S(16);
+                up.SetBounds((w - uw) / 2, 0, uw, Theme.S(20));
+                body.Controls.Add(up);
+            }
             y = Theme.S(26);
             dial = new Dial();
             dial.Click += delegate { ToggleFocus(); };
@@ -2938,9 +2943,12 @@ namespace Loaleo
         }
 
         // --- updates -----------------------------------------------------------------------------
+        DateTime lastUpdateCheck = DateTime.MinValue;
         void CheckForUpdateInBackground()
         {
             if (Updater.Mode == "off") return;
+            if ((DateTime.UtcNow - lastUpdateCheck).TotalMinutes < 10) return;
+            lastUpdateCheck = DateTime.UtcNow;
             var t = new Thread(delegate()
             {
                 string v = null;
@@ -3381,10 +3389,10 @@ namespace Loaleo
         // "Version x is here - install now?" as its own small page
         void AskUpdate(string v)
         {
-            if (v == null || v == updateDismissed) return;
+            if (v == null) return;
+            bool fresh = v != updateVersion;
             updateVersion = v;
-            if (view == "main" || view == "settings") { ShowMessage(null); ShowView("update"); }
-            else ShowMessage(L.F("msg.update", v), delegate { ShowMessage(null); ShowView("update"); });
+            if (view == "main" && fresh) Rebuild();   // the small line above the knob
         }
 
         void BuildUpdate()
@@ -3424,7 +3432,7 @@ namespace Loaleo
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        if (v != null) { updateDismissed = null; AskUpdate(v); }
+                        if (v != null) { ShowMessage(null); updateVersion = v; ShowView("main"); }
                         else ShowMessage(L.T(failed ? "msg.update.offline" : "msg.update.latest"));
                     });
                 }

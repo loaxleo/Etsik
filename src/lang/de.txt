@@ -409,3 +409,4 @@ todo.startup=Autostart ausmisten
 todo.wu=Windows Update
 todo.wu.restart=Neustart
 todo.run=Alles erledigen
+update.line=Version {0} installieren
