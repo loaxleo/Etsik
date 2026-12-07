@@ -22,7 +22,7 @@ A small, quiet helper for Windows laptops and PCs.<br><br>
 | **Stille App-Updates** | Optional: alle Apps aktualisieren, ohne Admin-Abfrage für jede einzelne App. |
 | **C: aufräumen** | Temp-Dateien, Update- und Shader-Caches, Browser-Caches, Windows-Datenträgerbereinigung, WinSxS – automatisch oder Schritt für Schritt. Persönliche Dateien und Downloads bleiben unberührt. |
 | **Aufräum-Erinnerung** | Optional: fragt alle 28 Tage nach (oder beim nächsten Start, wenn der PC aus war). |
-| **6 Farben, Deutsch & Englisch** | Himmel, Lavendel, Rosé, Sand, Weiss, Graphit – oben links umschalten. |
+| **7 Farben, Deutsch & Englisch** | Himmel, Lavendel, Rosé, Sand, Salbei, Weiss, Graphit – oben links umschalten. |
 | **Updates** | Neue Versionen von GitHub: automatisch, mit Hinweis oder aus. |
 
 Alles läuft lokal. Es werden keine Daten verschickt – einzig die Update-Prüfung fragt GitHub nach der neuesten Version (abschaltbar).
@@ -70,7 +70,7 @@ Das Fenster lässt sich an jeder freien Stelle verschieben und merkt sich seine 
 | **Silent app updates** | Optional: update all apps without an admin prompt for every single app. |
 | **Clean up C:** | Temp files, update and shader caches, browser caches, Windows Disk Cleanup, WinSxS – automatic or step by step. Personal files and Downloads are never touched. |
 | **Cleanup reminder** | Optional: asks every 28 days (or at the next start if the PC was off). |
-| **6 colours, German & English** | Sky, lavender, rosé, sand, white, graphite – switch at the top left. |
+| **7 colours, German & English** | Sky, lavender, rosé, sand, sage, white, graphite – switch at the top left. |
 | **Updates** | New versions from GitHub: automatic, notify, or off. |
 
 Everything runs locally. No data is sent anywhere – only the update check asks GitHub for the latest version (can be turned off).

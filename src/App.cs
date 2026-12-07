@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("5.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.1.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "5.0";
+        public const string Version = "5.1";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -957,11 +957,12 @@ namespace Loaleo
             { "lavendel", Make("lavendel", "#CFC9DB", "#D6D0E3", "#C7C2D5", "#B0ABBE", "#EDE7FA", "#ACA5BA", "#242029", "#5A5165") },
             { "rose", Make("rose", "#DDC6C8", "#E4CDCF", "#D6BEC1", "#BFA7AA", "#FBE4E6", "#BBA2A4", "#2A1E1F", "#674E4F") },
             { "sand", Make("sand", "#D7CABA", "#DED1C1", "#D0C3B2", "#B9AC9B", "#F5E8D8", "#B4A794", "#262118", "#605440") },
+            { "salbei", Make("salbei", "#C7D0BE", "#CED7C5", "#C0C9B6", "#A9B29F", "#E5EEDC", "#A3AD99", "#1E241B", "#4E5A47") },
             { "graphit", Make("graphit", "#26272A", "#2C2D31", "#232427", "#18191B", "#36383D", "#45474D", "#F0EEE8", "#9A9890") },
             { "weiss", Make("weiss", "#F1F1EE", "#F8F8F6", "#ECECE8", "#D2D2CD", "#FFFFFF", "#CBCBC5", "#1C1C1A", "#62625D") },
         };
 
-        public static readonly string[] Colors = { "himmel", "lavendel", "rose", "sand" };
+        public static readonly string[] Colors = { "himmel", "lavendel", "rose", "sand", "salbei" };
         public static readonly Color Led = C("#FF5A1F");
 
         public static Palette P = All["himmel"];
@@ -983,6 +984,59 @@ namespace Loaleo
             if (Neutral) { Set(ColorKey); return; }
             int i = Array.IndexOf(Colors, P.Key);
             Set(Colors[(i + 1) % Colors.Length]);
+        }
+
+        public static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        // rounded rectangle
+        public static GraphicsPath Round(RectangleF r, float rad)
+        {
+            var path = new GraphicsPath();
+            float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        // soft card: a quiet shadow below right, the face on top
+        public static void Card(Graphics g, RectangleF r, float rad, Color face, bool shadow)
+        {
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (shadow)
+            {
+                var sr = r; sr.Offset(S(2), S(2));
+                using (var sp = Round(sr, rad))
+                using (var b = new SolidBrush(Color.FromArgb(IsDark ? 170 : 120, P.ShadowDark))) g.FillPath(b, sp);
+                var lr = r; lr.Offset(-S(1), -S(1));
+                using (var lp = Round(lr, rad))
+                using (var b = new SolidBrush(Color.FromArgb(IsDark ? 90 : 160, P.ShadowLight))) g.FillPath(b, lp);
+            }
+            using (var path = Round(r, rad))
+            using (var b = new SolidBrush(face)) g.FillPath(b, path);
+            g.SmoothingMode = old;
+        }
+
+        // on/off switch: a pill with a round knob, orange when on
+        public static void Switch(Graphics g, Rectangle r, int state, bool enabled)
+        {
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color track = state == 1 ? Led : state == 0 ? P.ShadowDark : Mix(P.Bg, P.ShadowDark, 0.5f);
+            if (!enabled) track = Mix(track, P.Bg, 0.5f);
+            using (var path = Round(r, r.Height / 2f))
+            using (var b = new SolidBrush(track)) g.FillPath(b, path);
+            float k = r.Height - S(6);
+            float kx = state == 1 ? r.Right - S(3) - k : state == 0 ? r.X + S(3) : r.X + (r.Width - k) / 2f;
+            Color knob = state == 1 ? Color.White : IsDark ? P.LedOff : P.ShadowLight;
+            using (var b = new SolidBrush(knob)) g.FillEllipse(b, kx, r.Y + S(3), k, k);
+            g.SmoothingMode = old;
         }
 
         // half-moon: white <-> graphite
@@ -1090,68 +1144,74 @@ namespace Loaleo
         {
             Palette p = Theme.P;
             Graphics g = e.Graphics;
-            Color bg = !Enabled ? p.Bg : down ? p.Pressed : hover ? p.Hover : Filled ? p.Raised : p.Bg;
-            g.Clear(bg);
+            g.Clear(Parent != null ? Parent.BackColor : p.Bg);
             if (Plain)
             {
                 TextRenderer.DrawText(g, Title, Theme.Small, ClientRectangle, hover ? p.Text : p.Muted, Theme.Center);
                 return;
             }
-            using (var pen = new Pen(Focused ? p.Focus : p.Line))
-                g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
 
+            // soft card that sinks in when pressed
+            int sh = Theme.S(3);
+            var card = new RectangleF(Theme.S(1), Theme.S(1), Width - sh - Theme.S(1), Height - sh - Theme.S(1));
+            if (down && Enabled) card.Offset(Theme.S(1), Theme.S(1));
+            Color face = !Enabled ? Theme.Mix(p.Bg, p.Face, 0.5f)
+                       : down ? p.FaceOn
+                       : hover ? Theme.Mix(p.Face, p.ShadowLight, 0.45f)
+                       : Filled ? Theme.Mix(p.Face, p.ShadowLight, 0.2f) : p.Face;
+            float rad = Theme.S(12);
+            Theme.Card(g, card, rad, face, Enabled && !down);
+            if (Focused)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = Theme.Round(card, rad))
+                using (var pen = new Pen(p.Muted, Theme.S(1.5f))) g.DrawPath(pen, path);
+                g.SmoothingMode = SmoothingMode.Default;
+            }
+
+            int cw = (int)card.Right;
             Color text = Enabled ? p.Text : p.Muted;
+            var area = new Rectangle((int)card.X, (int)card.Y, (int)card.Width, (int)card.Height);
             if (Centered)
             {
-                TextRenderer.DrawText(g, Title, Theme.Bold, ClientRectangle, text, Theme.Center);
+                TextRenderer.DrawText(g, Title, Theme.Bold, area, text, Theme.Center);
                 return;
             }
 
-            int pad = Theme.S(Speaker > 0 ? 14 : 12);
-            int x = pad;
+            int pad = Theme.S(Speaker > 0 ? 14 : 14);
+            int x = (int)card.X + pad;
             if (Speaker > 0)
             {
-                DrawSpeaker(g, new Rectangle(x, (Height - Theme.S(22)) / 2, Theme.S(22), Theme.S(22)), text, Speaker == 2);
+                DrawSpeaker(g, new Rectangle(x, area.Y + (area.Height - Theme.S(22)) / 2, Theme.S(22), Theme.S(22)), text, Speaker == 2);
                 x += Theme.S(22) + Theme.S(14);
             }
 
-            int right = Width - pad;
+            int right = cw - pad;
             if (Seg >= 0)
             {
-                Size on = TextRenderer.MeasureText(L.T("seg.on"), Theme.SmallBold);
-                Size off = TextRenderer.MeasureText(L.T("seg.off"), Theme.SmallBold);
-                int wOn = on.Width + Theme.S(10), wOff = off.Width + Theme.S(10), h = Theme.S(22);
-                int sx = right - wOn - wOff, sy = (Height - h) / 2;
-                var rOn = new Rectangle(sx, sy, wOn, h);
-                var rOff = new Rectangle(sx + wOn, sy, wOff, h);
-                using (var b = new SolidBrush(p.SegActive))
-                {
-                    if (Seg == 1) g.FillRectangle(b, rOn);
-                    if (Seg == 0) g.FillRectangle(b, rOff);
-                }
-                using (var pen = new Pen(p.Line)) g.DrawRectangle(pen, sx, sy, wOn + wOff - 1, h - 1);
-                TextRenderer.DrawText(g, L.T("seg.on"), Theme.SmallBold, rOn, Seg == 1 ? p.Text : p.Muted, Theme.Center);
-                TextRenderer.DrawText(g, L.T("seg.off"), Theme.SmallBold, rOff, Seg == 0 ? p.Text : p.Muted, Theme.Center);
-                right = sx - Theme.S(12);
+                int sw = Theme.S(40), shh = Theme.S(22);
+                var sr = new Rectangle(right - sw, area.Y + (area.Height - shh) / 2, sw, shh);
+                Theme.Switch(g, sr, Seg, Enabled);
+                right = sr.X - Theme.S(12);
             }
             else if (!string.IsNullOrEmpty(RightText))
             {
                 Size sz = TextRenderer.MeasureText(RightText, Theme.Small);
-                TextRenderer.DrawText(g, RightText, Theme.Small, new Rectangle(right - sz.Width, 0, sz.Width, Height), p.Muted, Theme.Right);
+                TextRenderer.DrawText(g, RightText, Theme.Small, new Rectangle(right - sz.Width, area.Y, sz.Width, area.Height), p.Muted, Theme.Right);
                 right -= sz.Width + Theme.S(12);
             }
 
             Font tf = (Sub != null || BoldTitle) ? Theme.Bold : Theme.Normal;
             if (Sub == null)
             {
-                TextRenderer.DrawText(g, Title, tf, new Rectangle(x, 0, right - x, Height), text, Theme.Left);
+                TextRenderer.DrawText(g, Title, tf, new Rectangle(x, area.Y, right - x, area.Height), text, Theme.Left);
             }
             else
             {
-                int th = TextRenderer.MeasureText("Ag", tf).Height, sh = TextRenderer.MeasureText("Ag", Theme.Small).Height;
-                int ty = (Height - th - sh - Theme.S(2)) / 2;
+                int th = TextRenderer.MeasureText("Ag", tf).Height, sh2 = TextRenderer.MeasureText("Ag", Theme.Small).Height;
+                int ty = area.Y + (area.Height - th - sh2 - Theme.S(1)) / 2;
                 TextRenderer.DrawText(g, Title, tf, new Rectangle(x, ty, right - x, th), text, Theme.Left);
-                TextRenderer.DrawText(g, Sub, Theme.Small, new Rectangle(x, ty + th + Theme.S(2), right - x, sh), p.Muted, Theme.Left);
+                TextRenderer.DrawText(g, Sub, Theme.Small, new Rectangle(x, ty + th + Theme.S(1), right - x, sh2), p.Muted, Theme.Left);
             }
         }
 
@@ -1221,7 +1281,7 @@ namespace Loaleo
                 TextRenderer.DrawText(e.Graphics, LeftText, f, ClientRectangle, c, Theme.Wrap);
                 return;
             }
-            if (link && hover) e.Graphics.Clear(p.Hover);
+            if (link && hover) Theme.Card(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.S(6), p.Face, false);
             TextRenderer.DrawText(e.Graphics, LeftText, f, ClientRectangle, c, Theme.Left);
             if (RightText != null)
                 TextRenderer.DrawText(e.Graphics, link ? RightText + "  \u203A" : RightText, f, ClientRectangle, p.Text, Theme.Right);
@@ -1242,10 +1302,13 @@ namespace Loaleo
         {
             Palette p = Theme.P;
             e.Graphics.Clear(p.Bg);
-            using (var pen = new Pen(p.Line)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            int inner = Width - 4;
-            using (var b = new SolidBrush(p.BarFill))
-                e.Graphics.FillRectangle(b, 2, 2, (int)(inner * Math.Max(0f, Math.Min(1f, Used))), Height - 4);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            float rad = Height / 2f;
+            using (var path = Theme.Round(new RectangleF(0, 0, Width - 1, Height - 1), rad))
+            using (var b = new SolidBrush(p.ShadowDark)) e.Graphics.FillPath(b, path);
+            float w = Math.Max(Height, (Width - 1) * Math.Max(0f, Math.Min(1f, Used)));
+            using (var path = Theme.Round(new RectangleF(0, 0, w, Height - 1), rad))
+            using (var b = new SolidBrush(p.Muted)) e.Graphics.FillPath(b, path);
         }
     }
 
@@ -1481,8 +1544,11 @@ namespace Loaleo
                 int h = Math.Max(1, (int)Math.Round((v - lo) / (hi - lo) * chartH));
                 int x = i * (bw + gap);
                 bool last = i == n - 1;
-                using (var b = new SolidBrush(last ? p.BarFill : p.Line))
-                    g.FillRectangle(b, x, bottom - h, bw, h);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(last ? Theme.Led : p.ShadowDark))
+                using (var path = Theme.Round(new RectangleF(x, bottom - h, bw, h), Math.Min(Theme.S(4), h / 2f)))
+                    g.FillPath(b, path);
+                g.SmoothingMode = SmoothingMode.Default;
             }
             var lab = new Rectangle(0, bottom + Theme.S(2), Width, labelH - Theme.S(2));
             TextRenderer.DrawText(g, Labels[0], Theme.Small, lab, p.Muted, Theme.Left);
@@ -1516,13 +1582,20 @@ namespace Loaleo
         {
             Palette p = Theme.P;
             Graphics g = e.Graphics;
-            g.Clear(hover ? p.Hover : p.Bg);
-            int b = Theme.S(14), y = (Height - b) / 2, x = Theme.S(4);
-            using (var pen = new Pen(hover ? p.Focus : p.Line)) g.DrawRectangle(pen, x, y, b - 1, b - 1);
+            g.Clear(Parent != null ? Parent.BackColor : p.Bg);
+            if (hover) Theme.Card(g, new RectangleF(0, 1, Width - 1, Height - 3), Theme.S(8), Theme.Mix(p.Face, p.ShadowLight, 0.45f), false);
+            int b = Theme.S(16), y = (Height - b) / 2, x = Theme.S(6);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Theme.Round(new RectangleF(x, y, b, b), Theme.S(5)))
+            {
+                if (Checked) using (var br = new SolidBrush(Theme.Led)) g.FillPath(br, path);
+                else using (var pen = new Pen(p.Muted, Theme.S(1.5f))) g.DrawPath(pen, path);
+            }
+            g.SmoothingMode = SmoothingMode.Default;
             if (Checked)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var pen = new Pen(p.Text, Theme.S(2)))
+                using (var pen = new Pen(Color.White, Theme.S(2)))
                     g.DrawLines(pen, new[] { new PointF(x + b * 0.2f, y + b * 0.5f), new PointF(x + b * 0.42f, y + b * 0.72f), new PointF(x + b * 0.82f, y + b * 0.25f) });
                 g.SmoothingMode = SmoothingMode.Default;
             }
@@ -1545,8 +1618,9 @@ namespace Loaleo
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Theme.P.Bg;
+            BackColor = Theme.P.Face;
             Size = new Size(Theme.S(300), Theme.S(64));
+            using (var path = Theme.Round(new RectangleF(0, 0, Width, Height), Theme.S(14))) Region = new Region(path);
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(wa.Right - Width - Theme.S(12), wa.Bottom - Height - Theme.S(12));
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
@@ -1563,9 +1637,11 @@ namespace Loaleo
         protected override void OnPaint(PaintEventArgs e)
         {
             Palette p = Theme.P;
-            e.Graphics.Clear(p.Bg);
-            using (var pen = new Pen(p.Line)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            int pad = Theme.S(14);
+            e.Graphics.Clear(p.Face);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(Theme.Led)) e.Graphics.FillEllipse(b, Width - Theme.S(22), Theme.S(14), Theme.S(8), Theme.S(8));
+            e.Graphics.SmoothingMode = SmoothingMode.Default;
+            int pad = Theme.S(16);
             int th = TextRenderer.MeasureText("Ag", Theme.Bold).Height;
             TextRenderer.DrawText(e.Graphics, title, Theme.Bold, new Rectangle(pad, pad - Theme.S(2), Width - 2 * pad, th), p.Text, Theme.Left);
             TextRenderer.DrawText(e.Graphics, text, Theme.Small, new Rectangle(pad, pad + th, Width - 2 * pad, Height - pad - th), p.Muted, Theme.Left);
@@ -1588,14 +1664,14 @@ namespace Loaleo
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Theme.P.Line;                     // 1 px frame
+            BackColor = Theme.P.ShadowDark;               // 1 px frame
             Padding = new Padding(1);
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
 
             var panel = new Panel();
             panel.Dock = DockStyle.Fill;
-            panel.BackColor = Theme.P.Bg;
+            panel.BackColor = Theme.P.Face;
             panel.AutoScroll = true;
             panel.Padding = new Padding(Theme.S(8), Theme.S(6), Theme.S(8), Theme.S(6));
             Controls.Add(panel);
@@ -1761,10 +1837,21 @@ namespace Loaleo
         }
 
         // --- painting --------------------------------------------------------------
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        bool roundCorners;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { int pref = 2; roundCorners = DwmSetWindowAttribute(Handle, 33, ref pref, 4) == 0; }   // Windows 11: rounded
+            catch { roundCorners = false; }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(Theme.P.Bg);
-            using (var pen = new Pen(Theme.P.Line)) e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+            if (!roundCorners)
+                using (var pen = new Pen(Theme.P.ShadowDark)) e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
         }
 
         void PaintHeader(object sender, PaintEventArgs e)
