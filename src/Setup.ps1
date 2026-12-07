@@ -14,7 +14,7 @@ $SourceDir = $PSScriptRoot
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'loaleo PC Tool'
-$AppVersion  = '6.0'
+$AppVersion  = '6.1'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName

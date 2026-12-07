@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.0";
+        public const string Version = "6.1";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -939,7 +939,7 @@ namespace Loaleo
     {
         public string Key;
         public Color Bg, Line, Text, Muted, Hover, Pressed, Focus, Raised, BarFill, SegActive;
-        public Color Face, FaceOn, ShadowDark, ShadowLight, LedOff;
+        public Color Face, FaceOn, ShadowDark, ShadowLight, LedOff, Accent;
     }
 
     static class Theme
@@ -956,8 +956,16 @@ namespace Loaleo
             p.Text = C(ink); p.Muted = C(muted);
             p.Line = p.LedOff; p.Hover = p.Face; p.Raised = p.Face; p.Pressed = p.FaceOn;
             p.Focus = p.Muted; p.BarFill = p.Muted; p.SegActive = p.LedOff;
+            string acc;
+            p.Accent = C(Accents.TryGetValue(key, out acc) ? acc : "#FF5A1F");
             return p;
         }
+
+        static readonly Dictionary<string, string> Accents = new Dictionary<string, string>
+        {
+            { "himmel", "#2580C1" }, { "lavendel", "#825EB9" }, { "rose", "#B94769" },
+            { "sand", "#BA6826" }, { "salbei", "#48823B" }, { "graphit", "#FF5A1F" }, { "weiss", "#FF5A1F" }
+        };
 
         public static readonly Dictionary<string, Palette> All = new Dictionary<string, Palette>
         {
@@ -971,7 +979,8 @@ namespace Loaleo
         };
 
         public static readonly string[] Colors = { "himmel", "lavendel", "rose", "sand", "salbei" };
-        public static readonly Color Led = C("#FF5A1F");
+        // the light on the button, the scale, switches: one accent per look
+        public static Color Led { get { return P.Accent; } }
 
         public static Palette P = All["himmel"];
         public static string ColorKey = "himmel";
@@ -1569,11 +1578,23 @@ namespace Loaleo
             Drag.Attach(this);
         }
 
+        int TextX { get { return Theme.S(15) + Theme.S(8) + Theme.S(10); } }
+        int Line { get { return TextRenderer.MeasureText("Ag", Theme.Normal).Height + Theme.S(4); } }
+        int SmallLine { get { return TextRenderer.MeasureText("Ag", Theme.Small).Height + Theme.S(1); } }
+
+        // value next to the label when both fit, else below it
+        bool Stacked(int width)
+        {
+            int room = width - TextX - Theme.S(15);
+            return TextRenderer.MeasureText(Label, Theme.Normal).Width + Theme.S(16) + TextRenderer.MeasureText(Value, Theme.Small).Width > room;
+        }
+
         public int Needed(int width)
         {
-            int h = Theme.S(24);
-            if (Hint != null) h += TextRenderer.MeasureText(Hint, Theme.Small, new Size(width - Theme.S(48), 1000), Theme.Wrap).Height + Theme.S(4);
-            return h;
+            int h = Line;
+            if (Stacked(width)) h += SmallLine;
+            if (Hint != null) h += SmallLine;
+            return h + Theme.S(2);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -1581,16 +1602,33 @@ namespace Loaleo
             Palette p = Theme.P;
             Graphics g = e.Graphics;
             g.Clear(p.Bg);
-            int x = Theme.S(15), d = Theme.S(8), top = (Theme.S(24) - d) / 2;
+            int x = Theme.S(15), d = Theme.S(8), lh = Line, sh = SmallLine;
             Color dot = Level == "BAD" ? Color.FromArgb(0xE0, 0x45, 0x3A) : Level == "WARN" ? Theme.Led : Level == "OK" ? Color.FromArgb(0x4C, 0xAF, 0x7A) : p.LedOff;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var b = new SolidBrush(dot)) g.FillEllipse(b, x, top, d, d);
+            using (var b = new SolidBrush(dot)) g.FillEllipse(b, x, (lh - d) / 2, d, d);
             g.SmoothingMode = SmoothingMode.Default;
-            var line = new Rectangle(x + d + Theme.S(10), 0, Width - x - d - Theme.S(10) - Theme.S(15), Theme.S(24));
-            TextRenderer.DrawText(g, Label, Theme.Normal, line, p.Text, Theme.Left);
-            TextRenderer.DrawText(g, Value, Theme.Small, line, p.Muted, Theme.Right);
+            int tx = TextX, tw = Width - tx - Theme.S(15);
+            var ellipsis = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            int y = 0;
+            if (Stacked(Width))
+            {
+                TextRenderer.DrawText(g, Label, Theme.Normal, new Rectangle(tx, y, tw, lh), p.Text, Theme.Left | ellipsis);
+                y += lh;
+                TextRenderer.DrawText(g, Value, Theme.Small, new Rectangle(tx, y - Theme.S(3), tw, sh), p.Muted, Theme.Left | ellipsis);
+                y += sh;
+            }
+            else
+            {
+                int vw = TextRenderer.MeasureText(Value, Theme.Small).Width;
+                TextRenderer.DrawText(g, Label, Theme.Normal, new Rectangle(tx, y, tw - vw - Theme.S(16), lh), p.Text, Theme.Left | ellipsis);
+                TextRenderer.DrawText(g, Value, Theme.Small, new Rectangle(tx, y, tw, lh), p.Muted, Theme.Right);
+                y += lh;
+            }
             if (Hint != null)
-                TextRenderer.DrawText(g, Hint, Theme.Small, new Rectangle(line.X, Theme.S(24), line.Width, Height - Theme.S(24)), p.Muted, Theme.Wrap);
+            {
+                string first = Hint.Split('\n')[0];
+                TextRenderer.DrawText(g, first, Theme.Small, new Rectangle(tx, y - Theme.S(3), tw, sh), p.Muted, Theme.Left | ellipsis);
+            }
         }
     }
 
@@ -1598,6 +1636,8 @@ namespace Loaleo
     class Dial : Control
     {
         public bool On, Available = true;
+        public float Progress = -1;   // >= 0: a job runs, ticks light up
+        public int Spin = -1;         // >= 0: searching, a short run of ticks goes round
         bool hover, down;
 
         public Dial()
@@ -1643,15 +1683,19 @@ namespace Loaleo
             float cx = Width / 2f, cy = Height / 2f;
             float outer = Math.Min(Width, Height) / 2f - Theme.S(4);
 
-            // scale: 24 ticks, longer every quarter
-            using (var pen = new Pen(p.Muted, Theme.S(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                for (int i = 0; i < 24; i++)
+            // scale: 24 ticks, longer every quarter; while a job runs they light up
+            int lit = Progress >= 0 ? (int)Math.Round(24 * Math.Min(1f, Progress)) : 0;
+            for (int i = 0; i < 24; i++)
+            {
+                bool on = Spin >= 0 ? ((i - Spin + 24) % 24) < 3 : i < lit;
+                using (var pen = new Pen(on ? Theme.Led : p.Muted, Theme.S(on ? 3 : 2)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
                     double a = i * Math.PI / 12;
                     float len = i % 6 == 0 ? Theme.S(14) : Theme.S(7);
                     g.DrawLine(pen, cx + (float)Math.Sin(a) * outer, cy - (float)Math.Cos(a) * outer,
                                     cx + (float)Math.Sin(a) * (outer - len), cy - (float)Math.Cos(a) * (outer - len));
                 }
+            }
 
             float r = outer - Theme.S(35);
             float off = Theme.S(10), blur = Theme.S(22);
@@ -1727,7 +1771,12 @@ namespace Loaleo
     class Stat : Control
     {
         public string Number = "", Unit = "";
-        bool hover;
+        bool hover, clickable = true;
+
+        public bool Clickable
+        {
+            set { clickable = value; Cursor = value ? Cursors.Hand : Cursors.Default; }
+        }
 
         public Stat()
         {
@@ -1750,7 +1799,7 @@ namespace Loaleo
             e.Graphics.Clear(p.Bg);
             int w = TextRenderer.MeasureText(e.Graphics, Number, Theme.SmallBold, Size.Empty, TextFormatFlags.NoPadding).Width;
             TextRenderer.DrawText(e.Graphics, Number, Theme.SmallBold, new Rectangle(0, 0, w + Theme.S(2), Height), p.Text, Theme.Left | TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(e.Graphics, (Unit.StartsWith("/") ? "" : " ") + Unit, Theme.Small, new Rectangle(w, 0, Math.Max(1, Width - w), Height), hover ? p.Text : p.Muted, Theme.Left | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(e.Graphics, (Unit.StartsWith("/") ? "" : " ") + Unit, Theme.Small, new Rectangle(w, 0, Math.Max(1, Width - w), Height), hover && clickable ? p.Text : p.Muted, Theme.Left | TextFormatFlags.NoPadding);
         }
     }
 
@@ -2012,7 +2061,7 @@ namespace Loaleo
         Caption focusLabel;
         Mini modeButton, colorButton, closeButton;
         readonly Stat statDrive = new Stat(), statBattery = new Stat(), statStartup = new Stat();
-        readonly ToolTip tips = new ToolTip();
+        readonly ToolTip tips = new ToolTip() { Active = false };   // no hover texts
         bool batteryShown;
         readonly Caption backLink = new Caption(true), versionLink = new Caption(true);
         string view = "main";
@@ -2047,7 +2096,7 @@ namespace Loaleo
             colorButton.Click += delegate { Theme.NextColor(); ApplyTheme(); Rebuild(); };
             closeButton = new Mini("close", L.T("tip.close"), tips);
             closeButton.Click += delegate { Close(); };
-            statDrive.Click += delegate { ShowMessage(null); ShowView("cleanup"); };
+            statDrive.Clickable = false;
             statBattery.Click += delegate { ShowBattery(); };
             statStartup.Click += delegate { ShowStartup(); };
             header.Controls.Add(modeButton);
@@ -2091,6 +2140,7 @@ namespace Loaleo
             FormClosing += delegate { SavePosition(); };
             Activated += delegate { if (view == "main") Rebuild(); };
             jobTimer.Tick += delegate { PollJob(); };
+            doneTimer.Tick += delegate { doneTimer.Stop(); if (job != null && job.Finished) FinishJob(); };
 
             ReadTasks();
             ApplyTheme();
@@ -2365,17 +2415,35 @@ namespace Loaleo
             sub.Muted = true;
             sub.TextFont = Theme.Small;
             sub.Text = hint ?? (Hotkey.Installed ? L.T("focus.key") : "");
-            if (job != null && !job.Finished) sub.Text = L.F("job.running." + job.Kind, job.Percent);
+
             Add(sub, Theme.S(20), 0);
 
             lastMute = Sound.Muted;
             UpdateFocusRow();
+            cancelPill = null;
+            if (MainJobActive)
+            {
+                sub.Text = "";
+                UpdateMainJob();
+                if (job.Kind == "cleanup" && !job.Finished && !job.Cancelling && job.AnswerPath != null)
+                {
+                    cancelPill = new Pill();
+                    cancelPill.Text = L.T("job.cancel");
+                    cancelPill.Click += delegate { job.Cancel(); focusLabel.Text = L.T("job.cancelling"); cancelPill.Enabled = false; };
+                    int pw = TextRenderer.MeasureText(cancelPill.Text, Theme.Bold).Width + Theme.S(48), ph = Theme.S(38);
+                    cancelPill.SetBounds((w - pw) / 2, body.ClientSize.Height - ph, pw, ph);
+                    cancelPill.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                    body.Controls.Add(cancelPill);
+                }
+                doneLaidOut = job.Finished;
+                if (cancelPill != null || !job.Finished) return;   // nothing else while it runs
+            }
 
             // three quiet links at the bottom
             string[] names = { L.T("link.check"), L.T("link.cleanup"), L.T("link.more") };
             EventHandler[] acts = {
                 delegate { StartCheck(); },
-                delegate { if (job != null && !job.Finished && job.Kind == "cleanup") ShowView("job"); else { ShowMessage(null); ShowView("cleanup"); } },
+                delegate { StartCleanup(true); },
                 delegate { ShowMessage(null); ShowView("settings"); } };
             int gap = Theme.S(28), total = -gap;
             var widths = new int[3];
@@ -2402,6 +2470,7 @@ namespace Loaleo
             dial.Available = m != null;
             dial.On = m == true;
             dial.Invalidate();
+            if (MainJobActive) return;   // the label shows the job
             focusLabel.Text = m == null ? L.T("focus.nodevice") : m == true ? L.T("main.on") : L.T("main.off");
         }
 
@@ -2859,17 +2928,18 @@ namespace Loaleo
 
         // ---------------------------------------------------------------- jobs
         Job job;
+        bool doneShown;
+        readonly System.Windows.Forms.Timer doneTimer = new System.Windows.Forms.Timer();
         Ring jobRing;
         Caption jobLabel, jobSub;
-        string jobShape;
         readonly System.Windows.Forms.Timer jobTimer = new System.Windows.Forms.Timer();
 
         void BeginJob(Job j)
         {
             job = j;
-            jobShape = null;
+            doneShown = false;
             ShowMessage(null);
-            ShowView("job");
+            ShowView("main");
             jobTimer.Interval = 300;
             jobTimer.Start();
         }
@@ -2882,14 +2952,25 @@ namespace Loaleo
             {
                 job.Failed = true; changed = true;   // the script never started
             }
-            if (jobRing != null && !jobRing.IsDisposed && jobRing.Spin >= 0) { jobRing.Spin = (jobRing.Spin + 1) % 24; jobRing.Invalidate(); }
+            if (dial != null && !dial.IsDisposed && dial.Spin >= 0) { dial.Spin = (dial.Spin + 1) % 24; dial.Invalidate(); }
             if (job.Finished) jobTimer.Stop();
             if (!changed) return;
-            if (view == "job")
+            if (job.Done && job.Kind == "check") { ShowMessage(null); ShowView("job"); return; }   // the result list
+            if (job.Failed)
             {
-                if (JobShape() == jobShape) UpdateJobInPlace(); else Rebuild();
+                job = null;
+                ShowMessage(L.T("job.error"));
+                if (view == "main") Rebuild();
+                return;
             }
-            else if (view == "main") Rebuild();
+            if (job.Done && !doneShown)
+            {
+                // the summary stays a moment, then the button is back to normal
+                doneShown = true;
+                doneTimer.Interval = 7000;
+                doneTimer.Start();
+            }
+            if (view == "main") { if (!UpdateMainJob()) Rebuild(); }
         }
 
         // the page is rebuilt only when its layout changes (question, done); otherwise just the texts
@@ -2919,7 +3000,7 @@ namespace Loaleo
         // ---------------------------------------------------------------- start
         void StartCheck()
         {
-            if (job != null && !job.Finished) { ShowView("job"); return; }
+            if (job != null && !job.Finished) return;
             try
             {
                 var j = new Job("check", App.InState("progress-check.txt"), null);
@@ -2932,14 +3013,14 @@ namespace Loaleo
 
         void StartCleanup(bool auto)
         {
-            if (job != null && !job.Finished) { ShowView("job"); return; }
+            if (job != null && !job.Finished) return;
             var j = new Job("cleanup", Path.Combine(App.SecureDir, "progress\\cleanup.txt"), App.InState("answers-cleanup.txt"));
             StartElevated(j, "--run Clean-CDrive.ps1 -Progress" + (auto ? " -Auto" : "") + " -Answers \"" + j.AnswerPath + "\"", null);
         }
 
         void StartUpdates()
         {
-            if (job != null && !job.Finished) { ShowView("job"); return; }
+            if (job != null && !job.Finished && job.Kind != "check") return;
             if (!Winget.Installed()) { ShowMessage(L.T("upd.nowinget")); return; }
             var j = new Job("updates", Path.Combine(App.SecureDir, "progress\\updates.txt"), null);
             StartElevated(j, "--run Update-Apps.ps1", Tasks.Exists(App.UpdateTask) ? App.UpdateTask : null);
@@ -2975,7 +3056,7 @@ namespace Loaleo
                         if (job != j) return;
                         job = null;
                         jobTimer.Stop();
-                        ShowView(j.Kind == "cleanup" ? "cleanup" : "main");
+                        ShowView("main");
                         ShowMessage(error);
                     });
                 }
@@ -3011,7 +3092,6 @@ namespace Loaleo
             if (job == null) { view = "main"; BuildMain(); return; }
             AddCaption(L.T("job.title." + job.Kind));
             AddRow(L.T("back"), null, null, delegate { if (job != null && job.Finished) FinishJob(); else ShowView("main"); });
-            jobShape = JobShape();
             jobRing = null; jobLabel = jobSub = null;
 
             if (job.Done && job.Kind == "check") { BuildCheckResult(); return; }
@@ -3117,7 +3197,7 @@ namespace Loaleo
             int apps; int.TryParse(job.R("apps"), out apps);
             var names = new List<string>(); var acts = new List<EventHandler>();
             if (job.R("wu") == "1") { names.Add(L.T("job.check.wu")); acts.Add(delegate { try { Process.Start("ms-settings:windowsupdate"); } catch { } }); }
-            if (apps > 0) { names.Add(L.F("job.check.apps", apps)); acts.Add(delegate { job = null; StartUpdates(); }); }
+            if (apps > 0) { names.Add(L.F("job.check.apps", apps)); acts.Add(delegate { job = null; jobTimer.Stop(); StartUpdates(); }); }
             if (names.Count > 0) AddPills(names.ToArray(), acts.ToArray(), names.Count - 1);
         }
 
@@ -3125,8 +3205,45 @@ namespace Loaleo
         {
             job = null;
             jobTimer.Stop();
+            doneTimer.Stop();
             ShowView("main");
         }
+
+        // the job on the main screen: scale, step text, cancel instead of the links
+        bool MainJobActive { get { return job != null && job.Kind != "check" ? !job.Failed : job != null && !job.Finished; } }
+
+        string MainJobText()
+        {
+            if (job.Done)
+            {
+                if (job.Kind == "cleanup")
+                {
+                    double v, freed = double.TryParse(job.R("freed"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : 0;
+                    if (job.R("cancelled") == "1") return L.T("job.cancelled");
+                    return freed >= 0.1 ? L.F("job.cleanup.freed", freed.ToString("0.0")) : L.T("job.cleanup.nothing");
+                }
+                int n; int.TryParse(job.R("apps"), out n);
+                return n > 0 ? L.F("job.updates.done", n) : L.T("job.updates.none");
+            }
+            return JobStepText();
+        }
+
+        // updates texts and scale in place; false when the layout must change
+        bool UpdateMainJob()
+        {
+            if (dial == null || dial.IsDisposed || focusLabel == null) return false;
+            if (!MainJobActive) return false;
+            bool spin = !job.Finished && (!job.Seen || job.Total == 0);
+            dial.Progress = job.Done ? 1f : job.Total > 0 ? (float)job.Step / job.Total : 0f;
+            if (spin && dial.Spin < 0) dial.Spin = 0;
+            if (!spin) dial.Spin = -1;
+            dial.Invalidate();
+            focusLabel.Text = MainJobText();
+            return !job.Finished || doneLaidOut;
+        }
+
+        bool doneLaidOut;
+        Pill cancelPill;
 
         // pills in one row, centred; "primary" is the filled one (-1: none)
         void AddPills(string[] names, EventHandler[] acts, int primary)
@@ -3264,7 +3381,7 @@ namespace Loaleo
                 case "main":
                     if (key == "1") ToggleFocus();
                     else if (key == "2") StartCheck();
-                    else if (key == "3") { ShowMessage(null); ShowView("cleanup"); }
+                    else if (key == "3") StartCleanup(true);
                     else if (key == "4") { ShowMessage(null); ShowView("settings"); }
                     else if (key == "t") ToggleTheme();
                     else if (key == "f") { Theme.NextColor(); ApplyTheme(); Rebuild(); }

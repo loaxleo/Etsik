@@ -66,11 +66,12 @@ Write-Status (T 'chk.ram') (T 'chk.ram.value' $ramUsed $ramTotal) $(if ($ramUsed
 # --- Last restart -------------------------------------------------------------------
 Step 4 (T 'chk.restart')
 $days = [math]::Floor(((Get-Date) - $os.LastBootUpTime).TotalDays)
+$daysText = if ($days -eq 0) { T 'chk.restart.today' } elseif ($days -eq 1) { T 'chk.restart.one' } else { T 'chk.restart.value' $days }
 if ($days -ge 14) {
-    Write-Status (T 'chk.restart') (T 'chk.restart.value' $days) 'WARN'
+    Write-Status (T 'chk.restart') $daysText 'WARN'
     Write-Hint (T 'chk.restart.hint')
 } else {
-    Write-Status (T 'chk.restart') (T 'chk.restart.value' $days) 'OK'
+    Write-Status (T 'chk.restart') $daysText 'OK'
 }
 $rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
                  (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
@@ -127,7 +128,7 @@ try {
     if ($winUpdates -eq 0) { Write-Status 'Windows Update' (T 'chk.wu.ok') 'OK' }
     else {
         Write-Status 'Windows Update' (T 'chk.wu.count' $winUpdates) 'WARN'
-        foreach ($u in $result.Updates) { Write-Hint $u.Title }
+        if (-not $Quiet) { foreach ($u in $result.Updates) { Write-Hint $u.Title } }   # the app shows only the count
     }
 } catch {
     Write-Status 'Windows Update' (T 'chk.wu.failed') 'INFO'
