@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("4.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.0.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "4.3";
+        public const string Version = "5.0";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -929,55 +929,95 @@ namespace Loaleo
     // ==========================================================================
     class Palette
     {
+        public string Key;
         public Color Bg, Line, Text, Muted, Hover, Pressed, Focus, Raised, BarFill, SegActive;
+        public Color Face, FaceOn, ShadowDark, ShadowLight, LedOff;
     }
 
     static class Theme
     {
         static Color C(string hex) { return ColorTranslator.FromHtml(hex); }
 
-        public static readonly Palette Dark = new Palette
+        // all looks share one lightness, saturation and contrast; only the hue changes
+        static Palette Make(string key, string bg, string face, string faceOn, string dark, string light, string ledOff, string ink, string muted)
         {
-            Bg = C("#1A1A1A"), Line = C("#5C5C5C"), Text = C("#E6E6E6"), Muted = C("#A3A3A3"),
-            Hover = C("#262626"), Pressed = C("#333333"), Focus = C("#A3A3A3"), Raised = C("#262626"),
-            BarFill = C("#CCCCCC"), SegActive = C("#4D4D4D")
+            var p = new Palette();
+            p.Key = key;
+            p.Bg = C(bg); p.Face = C(face); p.FaceOn = C(faceOn);
+            p.ShadowDark = C(dark); p.ShadowLight = C(light); p.LedOff = C(ledOff);
+            p.Text = C(ink); p.Muted = C(muted);
+            p.Line = p.LedOff; p.Hover = p.Face; p.Raised = p.Face; p.Pressed = p.FaceOn;
+            p.Focus = p.Muted; p.BarFill = p.Muted; p.SegActive = p.LedOff;
+            return p;
+        }
+
+        public static readonly Dictionary<string, Palette> All = new Dictionary<string, Palette>
+        {
+            { "himmel", Make("himmel", "#BECFDC", "#C5D6E3", "#B6C8D6", "#9FB1BF", "#DCEDFA", "#98ACBB", "#1B232A", "#465867") },
+            { "lavendel", Make("lavendel", "#CFC9DB", "#D6D0E3", "#C7C2D5", "#B0ABBE", "#EDE7FA", "#ACA5BA", "#242029", "#5A5165") },
+            { "rose", Make("rose", "#DDC6C8", "#E4CDCF", "#D6BEC1", "#BFA7AA", "#FBE4E6", "#BBA2A4", "#2A1E1F", "#674E4F") },
+            { "sand", Make("sand", "#D7CABA", "#DED1C1", "#D0C3B2", "#B9AC9B", "#F5E8D8", "#B4A794", "#262118", "#605440") },
+            { "graphit", Make("graphit", "#26272A", "#2C2D31", "#232427", "#18191B", "#36383D", "#45474D", "#F0EEE8", "#9A9890") },
+            { "weiss", Make("weiss", "#F1F1EE", "#F8F8F6", "#ECECE8", "#D2D2CD", "#FFFFFF", "#CBCBC5", "#1C1C1A", "#62625D") },
         };
 
-        public static readonly Palette Light = new Palette
-        {
-            Bg = C("#F5F5F5"), Line = C("#8C8C8C"), Text = C("#1A1A1A"), Muted = C("#5C5C5C"),
-            Hover = C("#E8E8E8"), Pressed = C("#DDDDDD"), Focus = C("#5C5C5C"), Raised = C("#E8E8E8"),
-            BarFill = C("#4D4D4D"), SegActive = C("#CCCCCC")
-        };
+        public static readonly string[] Colors = { "himmel", "lavendel", "rose", "sand" };
+        public static readonly Color Led = C("#FF5A1F");
 
-        public static Palette P = Dark;
-        public static bool IsDark { get { return P == Dark; } }
+        public static Palette P = All["himmel"];
+        public static string ColorKey = "himmel";
+        public static bool IsDark { get { return P.Key == "graphit"; } }
+        public static bool Neutral { get { return P.Key == "graphit" || P.Key == "weiss"; } }
+
+        static void Set(string key)
+        {
+            if (!All.ContainsKey(key)) key = ColorKey;
+            P = All[key];
+            if (!Neutral) { ColorKey = key; Settings.Set("color", key); }
+            Settings.Set("theme", key);
+        }
+
+        // colour dot: next colour, or back to the colour from white/graphite
+        public static void NextColor()
+        {
+            if (Neutral) { Set(ColorKey); return; }
+            int i = Array.IndexOf(Colors, P.Key);
+            Set(Colors[(i + 1) % Colors.Length]);
+        }
+
+        // half-moon: white <-> graphite
+        public static void ToggleNeutral() { Set(P.Key == "weiss" ? "graphit" : "weiss"); }
 
         public static float Scale = 1f;
         public static int S(float v) { return (int)Math.Round(v * Scale); }
 
-        public static readonly Font Normal = new Font("Tahoma", 9.75f);
-        public static readonly Font Bold = new Font("Tahoma", 9.75f, FontStyle.Bold);
-        public static readonly Font Small = new Font("Tahoma", 9f);
-        public static readonly Font SmallBold = new Font("Tahoma", 8.25f, FontStyle.Bold);
-        public static readonly Font Title = new Font("Tahoma", 11.25f, FontStyle.Bold);
+        public static readonly Font Normal = new Font("Segoe UI", 9.75f);
+        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.75f);
+        public static readonly Font Small = new Font("Segoe UI", 8.25f);
+        public static readonly Font SmallBold = new Font("Segoe UI Semibold", 8.25f);
+        public static readonly Font Title = new Font("Segoe UI Semibold", 11.25f);
 
         public static void Load()
         {
+            string c = Settings.Get("color", "himmel");
+            ColorKey = Array.IndexOf(Colors, c) >= 0 ? c : "himmel";
             string t = Settings.Get("theme", "");
-            if (t == "")
+            if (t == "Dark") t = "graphit";          // from 4.x
+            else if (t == "Light") t = ColorKey;
+            else if (t == "")
             {
                 // first start: follow the Windows app mode
+                t = ColorKey;
                 try
                 {
                     object v = Registry.GetValue(
                         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                        "AppsUseLightTheme", 0);
-                    t = (v is int && (int)v == 1) ? "Light" : "Dark";
+                        "AppsUseLightTheme", 1);
+                    if (v is int && (int)v == 0) t = "graphit";
                 }
-                catch { t = "Dark"; }
+                catch { }
             }
-            P = t == "Light" ? Light : Dark;
+            P = All.ContainsKey(t) ? All[t] : All[ColorKey];
         }
 
         public const TextFormatFlags Left = TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
@@ -1209,6 +1249,198 @@ namespace Loaleo
         }
     }
 
+    // --- the one button: focus mode -----------------------------------------------------
+    class Dial : Control
+    {
+        public bool On, Available = true;
+        bool hover, down;
+
+        public Dial()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            MouseEnter += delegate { hover = true; Invalidate(); };
+            MouseLeave += delegate { hover = false; down = false; Invalidate(); };
+            MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = true; Invalidate(); } };
+            MouseUp += delegate { down = false; Invalidate(); };
+        }
+
+        static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        // soft round shadow / glow
+        static void Blob(Graphics g, float cx, float cy, float r, float blur, Color c, int alpha)
+        {
+            using (var path = new GraphicsPath())
+            {
+                path.AddEllipse(cx - r - blur, cy - r - blur, 2 * (r + blur), 2 * (r + blur));
+                using (var b = new PathGradientBrush(path))
+                {
+                    b.CenterPoint = new PointF(cx, cy);
+                    b.CenterColor = Color.FromArgb(alpha, c);
+                    b.SurroundColors = new[] { Color.FromArgb(0, c) };
+                    float f = r / (r + blur);
+                    b.FocusScales = new PointF(f, f);
+                    g.FillPath(b, path);
+                }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(p.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cx = Width / 2f, cy = Height / 2f;
+            float outer = Math.Min(Width, Height) / 2f - Theme.S(4);
+
+            // scale: 24 ticks, longer every quarter
+            using (var pen = new Pen(p.Muted, Theme.S(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                for (int i = 0; i < 24; i++)
+                {
+                    double a = i * Math.PI / 12;
+                    float len = i % 6 == 0 ? Theme.S(14) : Theme.S(7);
+                    g.DrawLine(pen, cx + (float)Math.Sin(a) * outer, cy - (float)Math.Cos(a) * outer,
+                                    cx + (float)Math.Sin(a) * (outer - len), cy - (float)Math.Cos(a) * (outer - len));
+                }
+
+            float r = outer - Theme.S(35);
+            float off = Theme.S(10), blur = Theme.S(22);
+            bool pressed = (On || down) && Available;
+            if (!pressed)
+            {
+                Blob(g, cx + off, cy + off, r, blur, p.ShadowDark, 255);
+                Blob(g, cx - off, cy - off, r, blur, p.ShadowLight, 255);
+                Color face = hover && Available ? Mix(p.Face, p.ShadowLight, 0.35f) : p.Face;
+                using (var b = new SolidBrush(face)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
+            }
+            else
+            {
+                // pressed in: dark at the top left, light at the bottom right, soft towards the middle
+                var rect = new RectangleF(cx - r, cy - r, 2 * r, 2 * r);
+                using (var lg = new LinearGradientBrush(rect, p.ShadowDark, p.ShadowLight, 45f))
+                    g.FillEllipse(lg, rect);
+                Blob(g, cx + Theme.S(2), cy + Theme.S(2), r - Theme.S(16), Theme.S(14), p.FaceOn, 255);
+            }
+
+            float led = Theme.S(8);
+            Color ledColor = On && Available ? Theme.Led : p.LedOff;
+            if (On && Available && Theme.IsDark) Blob(g, cx, cy, led, Theme.S(12), Theme.Led, 140);
+            using (var b = new SolidBrush(ledColor)) g.FillEllipse(b, cx - led, cy - led, 2 * led, 2 * led);
+        }
+    }
+
+    // --- small round switches in the header ----------------------------------------------
+    class Mini : Control
+    {
+        public string Kind;   // "mode", "color", "close"
+        bool hover;
+
+        public Mini(string kind, string tip, ToolTip tips)
+        {
+            Kind = kind;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            MouseEnter += delegate { hover = true; Invalidate(); };
+            MouseLeave += delegate { hover = false; Invalidate(); };
+            tips.SetToolTip(this, tip);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(p.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // quiet until the mouse is on it
+            Color ink = hover ? p.Text : Color.FromArgb((p.Bg.R + p.Muted.R * 2) / 3, (p.Bg.G + p.Muted.G * 2) / 3, (p.Bg.B + p.Muted.B * 2) / 3);
+            float cx = Width / 2f, cy = Height / 2f, r = Theme.S(6.5f);
+            using (var pen = new Pen(ink, Theme.S(1.5f)))
+            {
+                if (Kind == "close")
+                {
+                    float d = Theme.S(4.5f);
+                    g.DrawLine(pen, cx - d, cy - d, cx + d, cy + d);
+                    g.DrawLine(pen, cx - d, cy + d, cx + d, cy - d);
+                    return;
+                }
+                if (Kind == "color" && !Theme.Neutral)
+                    using (var b = new SolidBrush(Theme.All[Theme.ColorKey].ShadowDark)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
+                if (Kind == "mode")
+                    using (var b = new SolidBrush(ink)) g.FillPie(b, cx - r, cy - r, 2 * r, 2 * r, 90, 180);
+                g.DrawEllipse(pen, cx - r, cy - r, 2 * r, 2 * r);
+            }
+        }
+    }
+
+    // --- number + unit in the header, opens details -----------------------------------------
+    class Stat : Control
+    {
+        public string Number = "", Unit = "";
+        bool hover;
+
+        public Stat()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            MouseEnter += delegate { hover = true; Invalidate(); };
+            MouseLeave += delegate { hover = false; Invalidate(); };
+        }
+
+        public int Needed()
+        {
+            return TextRenderer.MeasureText(Number, Theme.SmallBold, Size.Empty, TextFormatFlags.NoPadding).Width +
+                   TextRenderer.MeasureText((Unit.StartsWith("/") ? "" : " ") + Unit, Theme.Small, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(2);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            int w = TextRenderer.MeasureText(e.Graphics, Number, Theme.SmallBold, Size.Empty, TextFormatFlags.NoPadding).Width;
+            TextRenderer.DrawText(e.Graphics, Number, Theme.SmallBold, new Rectangle(0, 0, w + Theme.S(2), Height), p.Text, Theme.Left | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(e.Graphics, (Unit.StartsWith("/") ? "" : " ") + Unit, Theme.Small, new Rectangle(w, 0, Math.Max(1, Width - w), Height), hover ? p.Text : p.Muted, Theme.Left | TextFormatFlags.NoPadding);
+        }
+    }
+
+    // --- centred text, optionally clickable (focus label, hint, links) -----------------------
+    class Caption : Control
+    {
+        public Font TextFont = Theme.Normal;
+        public bool Muted, Link;
+        bool hover;
+
+        public Caption(bool link)
+        {
+            Link = link;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            if (link)
+            {
+                Cursor = Cursors.Hand;
+                MouseEnter += delegate { hover = true; Invalidate(); };
+                MouseLeave += delegate { hover = false; Invalidate(); };
+            }
+            else Drag.Attach(this);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            Color c = hover ? p.Text : Muted ? p.Muted : p.Text;
+            TextRenderer.DrawText(e.Graphics, Text, TextFont, ClientRectangle, c, Theme.Center);
+        }
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+    }
+
     // Battery capacity over time: one bar per month (or per day while the history is short)
     class HistoryChart : Control
     {
@@ -1417,7 +1649,12 @@ namespace Loaleo
         readonly Panel body = new Panel();
         readonly Row quit = new Row();
         readonly Row message = new Row();
-        Row themeButton, versionButton, focusRow;
+        Dial dial;
+        Caption focusLabel;
+        Mini modeButton, colorButton, closeButton;
+        readonly Stat statDrive = new Stat(), statBattery = new Stat(), statStartup = new Stat();
+        readonly ToolTip tips = new ToolTip();
+        bool batteryShown;
         string view = "main";
         EventHandler messageClick = null;
         bool busy = false;
@@ -1439,20 +1676,26 @@ namespace Loaleo
             PlaceWindow();
             Drag.Attach(this);
 
-            // header: name, light/dark button, version, line
+            // header: name, white/graphite, colour, numbers, close
             header.Dock = DockStyle.Top;
-            header.Height = Theme.S(48);
+            header.Height = Theme.S(30);
             header.Paint += PaintHeader;
             Drag.Attach(header);
-            themeButton = new Row();
-            themeButton.Centered = true;
-            themeButton.Click += delegate { ToggleTheme(); };
-            header.Controls.Add(themeButton);
-            versionButton = new Row();
-            versionButton.Plain = true;
-            versionButton.Title = "v" + App.Version;
-            versionButton.Click += delegate { CheckForUpdateNow(); };
-            header.Controls.Add(versionButton);
+            modeButton = new Mini("mode", L.T("tip.mode"), tips);
+            modeButton.Click += delegate { Theme.ToggleNeutral(); ApplyTheme(); Rebuild(); };
+            colorButton = new Mini("color", L.T("tip.color"), tips);
+            colorButton.Click += delegate { Theme.NextColor(); ApplyTheme(); Rebuild(); };
+            closeButton = new Mini("close", L.T("tip.close"), tips);
+            closeButton.Click += delegate { Close(); };
+            statDrive.Click += delegate { ShowMessage(null); ShowView("cleanup"); };
+            statBattery.Click += delegate { ShowBattery(); };
+            statStartup.Click += delegate { ShowStartup(); };
+            header.Controls.Add(modeButton);
+            header.Controls.Add(colorButton);
+            header.Controls.Add(statDrive);
+            header.Controls.Add(statBattery);
+            header.Controls.Add(statStartup);
+            header.Controls.Add(closeButton);
             header.Resize += delegate { LayoutHeader(); };
 
             quit.Dock = DockStyle.Bottom;
@@ -1470,7 +1713,6 @@ namespace Loaleo
 
             Controls.Add(body);
             Controls.Add(message);
-            Controls.Add(quit);
             Controls.Add(header);
             body.BringToFront();
 
@@ -1487,7 +1729,7 @@ namespace Loaleo
             {
                 // follows Ctrl+Alt+M / Wi-Fi rules while the window is open
                 bool? m = Sound.Muted;
-                if (focusRow != null && m != lastMute) { lastMute = m; UpdateFocusRow(); }
+                if (m != lastMute) { lastMute = m; UpdateFocusRow(); }
             };
             timer.Start();
 
@@ -1529,32 +1771,67 @@ namespace Loaleo
         {
             Palette p = Theme.P;
             e.Graphics.Clear(p.Bg);
-            int lineY = Theme.S(30);
-            TextRenderer.DrawText(e.Graphics, App.Name, Theme.Title, new Rectangle(0, 0, header.Width, lineY - Theme.S(6)), p.Text, Theme.Left);
-            using (var pen = new Pen(p.Line)) e.Graphics.DrawLine(pen, 0, lineY, header.Width, lineY);
+            TextRenderer.DrawText(e.Graphics, "loaleo", Theme.Bold, new Rectangle(0, 0, header.Width, header.Height), p.Text, Theme.Left | TextFormatFlags.NoPadding);
         }
 
         void LayoutHeader()
         {
-            int vw = TextRenderer.MeasureText(versionButton.Title, Theme.Small).Width + Theme.S(8);
-            int bw = TextRenderer.MeasureText(themeButton.Title, Theme.Bold).Width + Theme.S(16);
-            versionButton.SetBounds(header.Width - vw, 0, vw, Theme.S(22));
-            themeButton.SetBounds(header.Width - vw - Theme.S(6) - bw, 0, bw, Theme.S(22));
+            int h = header.Height, b = Theme.S(26);
+            int x = TextRenderer.MeasureText("loaleo", Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(4);
+            modeButton.SetBounds(x, (h - b) / 2, b, b);
+            colorButton.SetBounds(x + b, (h - b) / 2, b, b);
+            int right = header.Width;
+            closeButton.SetBounds(right - b + Theme.S(6), (h - b) / 2, b, b);
+            right -= b - Theme.S(2);
+            foreach (Stat st in new[] { statStartup, statBattery, statDrive })
+            {
+                if (st == statBattery && !batteryShown) continue;
+                int w = st.Needed();
+                st.SetBounds(right - w, 0, w, h);
+                right -= w + Theme.S(12);
+            }
+        }
+
+        // the numbers in the header: free space, battery, startup
+        void UpdateStats(double freeGb)
+        {
+            statDrive.Number = freeGb > 0 ? Math.Round(freeGb).ToString() : "?";
+            statDrive.Unit = "GB";
+            batteryShown = false;
+            try
+            {
+                if (Battery.Present)
+                {
+                    statBattery.Number = Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100).ToString();
+                    statBattery.Unit = "%";
+                    batteryShown = true;
+                }
+            }
+            catch (Exception ex) { App.Log("battery-stat", ex); }
+            statBattery.Visible = batteryShown;
+            var all = Startup.List(false);
+            int on = 0;
+            foreach (StartupItem it in all) if (it.Enabled) on++;
+            statStartup.Number = on.ToString();
+            statStartup.Unit = "/" + all.Count;
+            tips.SetToolTip(statDrive, L.T("tip.drive"));
+            tips.SetToolTip(statBattery, L.T("tip.battery"));
+            tips.SetToolTip(statStartup, L.T("tip.startup"));
+            LayoutHeader();
+            foreach (Control c in header.Controls) c.Invalidate();
         }
 
         void ApplyTheme()
         {
             BackColor = Theme.P.Bg;
             header.BackColor = body.BackColor = Theme.P.Bg;
-            themeButton.Title = Theme.IsDark ? L.T("theme.light") : L.T("theme.dark");
             LayoutHeader();
             Invalidate(true);
         }
 
         void ToggleTheme()
         {
-            Theme.P = Theme.IsDark ? Theme.Light : Theme.Dark;
-            Settings.Set("theme", Theme.IsDark ? "Dark" : "Light");
+            Theme.ToggleNeutral();
             ApplyTheme();
             Rebuild();
         }
@@ -1627,9 +1904,8 @@ namespace Loaleo
         {
             body.SuspendLayout();
             while (body.Controls.Count > 0) body.Controls[0].Dispose();
-            y = 0;
-            focusRow = null;
-            quit.Title = L.T("quit");
+            y = Theme.S(12);
+            dial = null;
             switch (view)
             {
                 case "cleanup": BuildCleanup(); break;
@@ -1642,78 +1918,78 @@ namespace Loaleo
                 default: BuildMain(); break;
             }
             body.ResumeLayout();
-            quit.Invalidate();
             // the focused row may have been removed -> keep the keyboard on the window
             if (ContainsFocus || Form.ActiveForm == this) { ActiveControl = null; Focus(); }
         }
 
         void BuildMain()
         {
-            focusRow = new Row();
-            focusRow.Click += delegate { ToggleFocus(); };
-            Add(focusRow, Theme.S(64), Theme.S(18));
-            lastMute = Sound.Muted;
-            UpdateFocusRow();
-
-            var statusCaption = new TextLine();
-            statusCaption.Caption = true;
-            statusCaption.LeftText = L.T("caption.status");
-            Add(statusCaption, statusCaption.NeededHeight(body.ClientSize.Width), Theme.S(6));
             float used = 0;
             double freeGb = 0;
-            string drive = L.T("status.unknown");
             try
             {
                 var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
                 freeGb = d.AvailableFreeSpace / 1073741824.0;
                 used = 1f - (float)d.AvailableFreeSpace / d.TotalSize;
-                drive = L.F("status.free", freeGb.ToString("0.0"), Math.Round((1 - used) * 100));
             }
             catch { }
-            bool toCleanup;
-            statusCaption.RightText = Hints.Current(freeGb, used, out toCleanup);
-            if (toCleanup)
-            {
-                statusCaption.Cursor = Cursors.Hand;
-                statusCaption.Click += delegate { ShowMessage(null); ShowView("cleanup"); };
-            }
-            AddLine(L.T("status.drive"), drive, Theme.S(8));
-            var bar = new Bar();
-            bar.Used = used;
-            Add(bar, Theme.S(8), Theme.S(8));
-            bool battery = Battery.Present;
-            AddLine(L.T("status.cleanup"), LastCleanupText(), Theme.S(8));
-            var auto = new TextLine(true);
-            auto.LeftText = L.T("status.startup");
-            auto.RightText = StartupSummary();
-            auto.Click += delegate { ShowStartup(); };
-            if (battery)
-            {
-                var b = new TextLine(true);
-                b.LeftText = L.T("status.battery");
-                b.RightText = Battery.ChargeText();
-                b.Click += delegate { ShowBattery(); };
-                Add(b, b.NeededHeight(body.ClientSize.Width), Theme.S(8));
-            }
-            Add(auto, auto.NeededHeight(body.ClientSize.Width), Theme.S(18));
+            UpdateStats(freeGb);
 
-            AddCaption(L.T("caption.actions"));
-            AddRow(L.T("act.check"), null, "[2]", delegate { StartCheck(); });
-            AddRow(L.T("act.cleanup"), null, "[3]", delegate { ShowMessage(null); ShowView("cleanup"); });
-            AddRow(L.T("act.settings"), null, "[4]", delegate { ShowMessage(null); ShowView("settings"); });
+            int w = body.ClientSize.Width;
+            y = Theme.S(26);
+            dial = new Dial();
+            dial.Click += delegate { ToggleFocus(); };
+            Add(dial, Theme.S(270), Theme.S(14));
+
+            focusLabel = new Caption(false);
+            focusLabel.TextFont = Theme.Title;
+            Add(focusLabel, Theme.S(26), Theme.S(2));
+
+            // quiet hint: restart / C: almost full / days without restart
+            bool toCleanup;
+            string hint = Hints.Current(freeGb, used, out toCleanup);
+            var sub = new Caption(toCleanup);
+            sub.Muted = true;
+            sub.TextFont = Theme.Small;
+            sub.Text = hint ?? (Hotkey.Installed ? L.T("focus.key") : "");
+            if (toCleanup) sub.Click += delegate { ShowMessage(null); ShowView("cleanup"); };
+            Add(sub, Theme.S(20), 0);
+
+            lastMute = Sound.Muted;
+            UpdateFocusRow();
+
+            // three quiet links at the bottom
+            string[] names = { L.T("link.check"), L.T("link.cleanup"), L.T("link.more") };
+            EventHandler[] acts = {
+                delegate { StartCheck(); },
+                delegate { ShowMessage(null); ShowView("cleanup"); },
+                delegate { ShowMessage(null); ShowView("settings"); } };
+            int gap = Theme.S(28), total = -gap;
+            var widths = new int[3];
+            for (int n = 0; n < 3; n++) { widths[n] = TextRenderer.MeasureText(names[n], Theme.Bold).Width + Theme.S(8); total += widths[n] + gap; }
+            int x = (w - total) / 2, h = Theme.S(28), top = body.ClientSize.Height - h;
+            for (int n = 0; n < 3; n++)
+            {
+                var l = new Caption(true);
+                l.Muted = true;
+                l.TextFont = Theme.Bold;
+                l.Text = names[n];
+                l.Click += acts[n];
+                l.SetBounds(x, top, widths[n], h);
+                l.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                body.Controls.Add(l);
+                x += widths[n] + gap;
+            }
         }
 
         void UpdateFocusRow()
         {
-            if (focusRow == null) return;
+            if (dial == null || dial.IsDisposed) return;
             bool? m = Sound.Muted;
-            focusRow.Enabled = m != null;
-            focusRow.Speaker = m == true ? 2 : 1;
-            focusRow.Title = L.T("focus.title");
-            string hint = Hotkey.Installed ? " · " + L.T("focus.key") : "";
-            focusRow.Sub = m == null ? L.T("focus.nodevice") : (m == true ? L.T("focus.muted") : L.T("focus.on")) + hint;
-            focusRow.Seg = m == null ? 2 : (m == true ? 1 : 0);
-            focusRow.Invalidate();
+            dial.Available = m != null;
+            dial.On = m == true;
+            dial.Invalidate();
+            focusLabel.Text = m == null ? L.T("focus.nodevice") : m == true ? L.T("main.on") : L.T("main.off");
         }
 
         void BuildCleanup()
@@ -1728,7 +2004,13 @@ namespace Loaleo
 
         void BuildSettings()
         {
-            AddCaption(L.T("caption.settings"));
+            var cap = new TextLine(true);
+            cap.Caption = true;
+            cap.LeftText = L.T("caption.settings");
+            cap.RightText = "v" + App.Version;
+            cap.Click += delegate { CheckForUpdateNow(); };
+            tips.SetToolTip(cap, L.T("tip.update"));
+            Add(cap, cap.NeededHeight(body.ClientSize.Width), Theme.S(6));
             var hk = AddRow(L.T("set.hotkey"), L.T("set.hotkey.sub"), null, delegate { ToggleHotkey(); });
             hk.Seg = Hotkey.Installed ? 1 : 0;
             int n = Rules.ActiveCount();
@@ -2251,6 +2533,7 @@ namespace Loaleo
                     else if (key == "3") { ShowMessage(null); ShowView("cleanup"); }
                     else if (key == "4") { ShowMessage(null); ShowView("settings"); }
                     else if (key == "t") ToggleTheme();
+                    else if (key == "f") { Theme.NextColor(); ApplyTheme(); Rebuild(); }
                     else if (key == "b" && Battery.Present) ShowBattery();
                     else if (key == "a") ShowStartup();
                     else if (key == "0" || key == "esc") Close();
