@@ -20,7 +20,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.4.1.0")]
 [assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
 
 namespace Loaleo
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.4";
+        public const string Version = "6.4.1";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -2106,7 +2106,9 @@ namespace Loaleo
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             DoubleBuffered = true;
-            try { Icon = Icon.ExtractAssociatedIcon(App.Exe); } catch { }
+            // exactly the taskbar size (24 x scale); otherwise Windows resizes it and it gets blurry
+            try { Icon = new Icon(App.InDir("loaleo.ico"), Theme.S(24), Theme.S(24)); }
+            catch { try { Icon = Icon.ExtractAssociatedIcon(App.Exe); } catch { } }
 
             ClientSize = new Size(Theme.S(400), Theme.S(560));
             Padding = new Padding(Theme.S(22), Theme.S(22), Theme.S(22), Theme.S(18));
