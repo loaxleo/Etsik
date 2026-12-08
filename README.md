@@ -6,7 +6,7 @@
 Ein kleiner, ruhiger Helfer für deine Kiste – Windows-Laptops und -PCs.<br>
 <i>Etsik ist «Kiste» rückwärts.</i><br>
 A small, quiet helper for Windows laptops and PCs. <i>Etsik is "Kiste" (German for box, slang for computer) backwards.</i><br><br>
-<a href="https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/Etsik.zip"><b>Download</b></a> · <a href="#deutsch">Deutsch</a> · <a href="#english">English</a>
+<a href="https://github.com/loaxleo/Etsik/releases/latest/download/Etsik.zip"><b>Download</b></a> · <a href="#deutsch">Deutsch</a> · <a href="#english">English</a>
 </p>
 
 ---
@@ -30,7 +30,7 @@ Alles läuft lokal. Es werden keine Daten verschickt. Einzig die Update-Prüfung
 
 ### Installieren
 
-1. **[Etsik.zip herunterladen](https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/Etsik.zip)**
+1. **[Etsik.zip herunterladen](https://github.com/loaxleo/Etsik/releases/latest/download/Etsik.zip)**
 2. Rechtsklick auf die ZIP → **Alle extrahieren**.
 3. **`Install.cmd`** doppelklicken. Zeigt Windows *«Der Computer wurde durch Windows geschützt»*: **Weitere Informationen → Trotzdem ausführen**.
 
@@ -82,7 +82,7 @@ Everything runs locally. No data is sent anywhere; only the update check asks Gi
 
 ### Install
 
-1. **[Download Etsik.zip](https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/Etsik.zip)**
+1. **[Download Etsik.zip](https://github.com/loaxleo/Etsik/releases/latest/download/Etsik.zip)**
 2. Right-click the ZIP → **Extract All**.
 3. Double-click **`Install.cmd`**. If Windows shows *"Windows protected your PC"*: **More info → Run anyway**.
 

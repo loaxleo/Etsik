@@ -35,7 +35,7 @@ jobs:
         run: |
           $old = Join-Path $env:RUNNER_TEMP 'old'
           New-Item -ItemType Directory $old -Force | Out-Null
-          Invoke-WebRequest 'https://github.com/loaxleo/loaleo_pc_tool/releases/download/v6.5/loaleo_pc_tool.zip' -OutFile (Join-Path $old 'old.zip') -UseBasicParsing
+          Invoke-WebRequest 'https://github.com/loaxleo/Etsik/releases/download/v6.5/loaleo_pc_tool.zip' -OutFile (Join-Path $old 'old.zip') -UseBasicParsing
           Expand-Archive (Join-Path $old 'old.zip') -DestinationPath $old
           $setup = Get-ChildItem $old -Recurse -Filter Setup.ps1 | Select-Object -First 1
           $p = Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($setup.FullName)`"" -Wait -PassThru

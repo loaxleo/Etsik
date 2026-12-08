@@ -31,7 +31,7 @@ namespace Loaleo
     static class App
     {
         public const string Version = "7.0.1";
-        public const string Repo = "loaxleo/loaleo_pc_tool";
+        public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
         public const string UpdateTask = "Etsik - App updates";
