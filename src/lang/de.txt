@@ -8,9 +8,6 @@ caption.auto=AUTOMATIK
 caption.rules=WLAN-REGELN
 
 # --- App: Hauptansicht
-focus.title=Fokusmodus
-focus.on=Ton ist an
-focus.muted=Ton ist stumm
 focus.nodevice=Kein Audiogerät gefunden
 focus.key=Strg+Alt+M
 
@@ -43,21 +40,14 @@ rule.btoff.short=Bluetooth aus
 rule.bton.short=Bluetooth an
 
 # --- App: Meldungen
-msg.hotkey.on=Strg+Alt+M ist eingeschaltet.
-msg.hotkey.off=Strg+Alt+M ist ausgeschaltet.
 msg.admin=Einen Moment …
-msg.task.on={0}: eingeschaltet.
-msg.task.off={0}: ausgeschaltet.
-msg.declined=Admin-Abfrage abgelehnt – nichts geändert.
-msg.failed=Das hat nicht geklappt. Details stehen im Fehlerprotokoll.
-msg.rules.saved=WLAN-Regeln gespeichert.
-msg.update=Update {0} verfügbar
+msg.declined=Abgelehnt
+msg.failed=Hat nicht geklappt
+msg.update=Etsik {0} ist da
 msg.open=Installieren
 msg.update.loading=Update wird geladen …
 upd.none=Kein Update gefunden.
 msg.update.checking=Suche nach Updates …
-notice.focus.on=Fokusmodus an
-notice.focus.off=Fokusmodus aus
 hotkey.desc=Etsik: Fokusmodus an/aus
 
 # --- Hintergrund (WLAN-Regeln)
@@ -185,7 +175,7 @@ cl.enter=ENTER drücken zum Schliessen
 
 # --- App-Updates
 upd.title=App-Updates
-upd.nowinget=winget wurde nicht gefunden. "App-Installer" aus dem Microsoft Store installieren.
+upd.nowinget=winget fehlt
 upd.done=Alle App-Updates fertig.
 upd.warn=Mit Warnungen beendet (Code {0}) – einzelne Apps evtl. von Hand aktualisieren.
 
@@ -209,8 +199,8 @@ winget.caption=WINGET FEHLT
 winget.why=Stille App-Updates brauchen winget, den kostenlosen App-Installer von Microsoft.
 winget.install=winget installieren
 winget.later=Nicht jetzt
-msg.winget.working=winget wird eingerichtet …
-msg.winget.store=Im Store „Installieren“ klicken, dann hier nochmal einschalten.
+msg.winget.working=Wird eingerichtet …
+msg.winget.store=Im Store installieren
 bat.pct={0} %
 bat.charging={0} % · lädt
 bat.plugged={0} % · am Netz
@@ -227,7 +217,7 @@ caption.bathistory=Kapazität im Verlauf
 bat.loading=Akkubericht wird gelesen …
 bat.nohistory=Noch kein Verlauf – er wächst mit der Zeit.
 bat.report=Vollständiger Bericht
-msg.bat.report=Bericht wird erstellt …
+msg.bat.report=Erstelle Bericht …
 caption.startup=AUTOSTART
 startup.page={0} / {1}
 startup.none=Keine Programme im Autostart.
@@ -258,7 +248,7 @@ job.cancelled=Abgebrochen
 job.done=Fertig
 job.yes=Ja
 job.no=Überspringen
-job.error=Das hat nicht geklappt
+job.error=Hat nicht geklappt
 job.cleanup.freed={0} GB frei geworden
 job.cleanup.nothing=Schon sauber
 job.cleanup.free=C: hat jetzt {0} GB frei

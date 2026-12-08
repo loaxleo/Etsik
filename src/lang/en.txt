@@ -8,9 +8,6 @@ caption.auto=AUTOMATION
 caption.rules=WI-FI RULES
 
 # --- App: main view
-focus.title=Focus mode
-focus.on=Sound is on
-focus.muted=Sound is muted
 focus.nodevice=No audio device found
 focus.key=Ctrl+Alt+M
 
@@ -43,21 +40,14 @@ rule.btoff.short=Bluetooth off
 rule.bton.short=Bluetooth on
 
 # --- App: messages
-msg.hotkey.on=Ctrl+Alt+M is on.
-msg.hotkey.off=Ctrl+Alt+M is off.
 msg.admin=One moment …
-msg.task.on={0}: on.
-msg.task.off={0}: off.
-msg.declined=Admin prompt declined – nothing was changed.
-msg.failed=That didn't work. Details are in the error log.
-msg.rules.saved=Wi-Fi rules saved.
-msg.update=Update {0} available
+msg.declined=Declined
+msg.failed=Didn't work
+msg.update=Etsik {0} is out
 msg.open=Install
 msg.update.loading=Downloading the update …
 upd.none=No update found.
 msg.update.checking=Checking for updates …
-notice.focus.on=Focus mode on
-notice.focus.off=Focus mode off
 hotkey.desc=Etsik: focus mode on/off
 
 # --- Background (Wi-Fi rules)
@@ -185,7 +175,7 @@ cl.enter=Press ENTER to close
 
 # --- App updates
 upd.title=App updates
-upd.nowinget=winget was not found. Install "App Installer" from the Microsoft Store.
+upd.nowinget=winget missing
 upd.done=All app updates finished.
 upd.warn=Finished with warnings (code {0}) – some apps may need to be updated manually.
 
@@ -209,8 +199,8 @@ winget.caption=WINGET MISSING
 winget.why=Silent app updates need winget, Microsoft's free App Installer.
 winget.install=Install winget
 winget.later=Not now
-msg.winget.working=Setting up winget …
-msg.winget.store=Click "Install" in the Store, then turn it on here again.
+msg.winget.working=Setting up …
+msg.winget.store=Install in the Store
 bat.pct={0} %
 bat.charging={0} % · charging
 bat.plugged={0} % · plugged in
@@ -227,7 +217,7 @@ caption.bathistory=Capacity over time
 bat.loading=Reading the battery report …
 bat.nohistory=No history yet – it grows over time.
 bat.report=Full report
-msg.bat.report=Creating the report …
+msg.bat.report=Creating report …
 caption.startup=STARTUP
 startup.page={0} / {1}
 startup.none=No programs start with Windows.
@@ -258,7 +248,7 @@ job.cancelled=Cancelled
 job.done=Done
 job.yes=Yes
 job.no=Skip
-job.error=That did not work
+job.error=Didn't work
 job.cleanup.freed={0} GB freed
 job.cleanup.nothing=Already clean
 job.cleanup.free=C: now has {0} GB free

@@ -37,7 +37,7 @@ if ((Test-Path -LiteralPath $Legacy.State) -and -not (Test-Path -LiteralPath $Ne
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'Etsik'
-$AppVersion  = '7.0'
+$AppVersion  = '7.0.1'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName

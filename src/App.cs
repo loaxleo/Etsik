@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.0.1.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.0";
+        public const string Version = "7.0.1";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -1834,7 +1834,7 @@ namespace Loaleo
             e.Graphics.Clear(p.Bg);
             Color c = Accent ? (hover ? Theme.Mix(Theme.Led, p.Text, 0.35f) : Theme.Led) : hover ? p.Text : Muted ? p.Muted : p.Text;
             TextRenderer.DrawText(e.Graphics, Text, TextFont, ClientRectangle, c,
-                Wrap ? (Theme.Wrap | TextFormatFlags.HorizontalCenter) : Left0 ? Theme.Left : Theme.Center);
+                Wrap ? (Theme.Wrap | TextFormatFlags.HorizontalCenter) : (Left0 ? Theme.Left : Theme.Center) | TextFormatFlags.EndEllipsis);
         }
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
@@ -1944,43 +1944,52 @@ namespace Loaleo
     // ==========================================================================
     class Notice : Form
     {
-        readonly string title, text;
+        // exactly like Xifez: one line, flat on the background, optional action in the accent on the right
+        readonly string text, action;
+        bool hover;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
 
-        public Notice(string title, string text, int ms, EventHandler onClick)
+        public Notice(string text, string action, int ms, EventHandler onClick)
         {
-            this.title = title; this.text = text;
+            this.text = text ?? ""; this.action = action ?? "";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Theme.P.Face;
-            Size = new Size(Theme.S(300), Theme.S(64));
-            using (var path = Theme.Round(new RectangleF(0, 0, Width, Height), Theme.S(14))) Region = new Region(path);
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Theme.P.Bg;
+            ClientSize = new Size(Theme.S(300), Theme.S(64));
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(wa.Right - Width - Theme.S(12), wa.Bottom - Height - Theme.S(12));
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            Cursor = onClick != null ? Cursors.Hand : Cursors.Default;
+            MouseEnter += delegate { hover = true; Invalidate(); };
+            MouseLeave += delegate { hover = false; Invalidate(); };
+            MouseClick += delegate { Close(); if (onClick != null) onClick(this, EventArgs.Empty); };
             timer.Interval = ms;
-            timer.Tick += delegate { timer.Stop(); Close(); };
-            if (onClick != null) { Cursor = Cursors.Hand; Click += onClick; Click += delegate { Close(); }; }
-            else Click += delegate { Close(); };
+            timer.Tick += delegate { if (!hover) { timer.Stop(); Close(); } };
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x8 | 0x80 | 0x8000000; return p; } }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { int v = 2; DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch { }
+        }
 
         protected override void OnShown(EventArgs e) { timer.Start(); base.OnShown(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Palette p = Theme.P;
-            e.Graphics.Clear(p.Face);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var b = new SolidBrush(Theme.Led)) e.Graphics.FillEllipse(b, Width - Theme.S(22), Theme.S(14), Theme.S(8), Theme.S(8));
-            e.Graphics.SmoothingMode = SmoothingMode.Default;
-            int pad = Theme.S(16);
-            int th = TextRenderer.MeasureText("Ag", Theme.Bold).Height;
-            TextRenderer.DrawText(e.Graphics, title, Theme.Bold, new Rectangle(pad, pad - Theme.S(2), Width - 2 * pad, th), p.Text, Theme.Left);
-            TextRenderer.DrawText(e.Graphics, text, Theme.Small, new Rectangle(pad, pad + th, Width - 2 * pad, Height - pad - th), p.Muted, Theme.Left);
+            e.Graphics.Clear(p.Bg);
+            const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+            int m = Theme.S(18), w = action.Length > 0 ? TextRenderer.MeasureText(e.Graphics, action, Theme.Bold, Size.Empty, f).Width + Theme.S(4) : 0;
+            TextRenderer.DrawText(e.Graphics, text, Theme.Normal, new Rectangle(m, 0, Width - 2 * m - w - Theme.S(10), Height), p.Text, f);
+            if (w > 0) TextRenderer.DrawText(e.Graphics, action, Theme.Bold, new Rectangle(Width - m - w, 0, w, Height), hover ? p.Text : p.Accent, f | TextFormatFlags.Right);
         }
     }
 
@@ -2110,6 +2119,7 @@ namespace Loaleo
             header.Controls.Add(statBattery);
             header.Controls.Add(closeButton);
             backLink.TextFont = Theme.SmallBold;
+            backLink.Muted = true;   // like Xifez: quiet, text colour on hover
             backLink.Left0 = true;
             backLink.Click += delegate { if (backAction != null) backAction(this, EventArgs.Empty); };
             versionLink.TextFont = Theme.Small;
@@ -2222,7 +2232,7 @@ namespace Loaleo
             statBattery.Visible = main && batteryShown;
             backLink.Visible = !main;
             backLink.Text = "\u2039  " + (pageTitle ?? "");
-            versionLink.Visible = main;   // only on the main screen, like Xifez
+            versionLink.Visible = main || versionNote != null;   // version on the main screen; short messages everywhere
             UpdateVersionLink();
             LayoutHeader();
             header.Invalidate();
@@ -2233,6 +2243,7 @@ namespace Loaleo
         readonly System.Windows.Forms.Timer versionTimer = new System.Windows.Forms.Timer();
         void UpdateVersionLink()
         {
+            versionLink.Visible = view == "main" || versionNote != null;
             bool news = updateVersion != null && versionNote == null;
             versionLink.Text = versionNote ?? (news ? L.F("update.head", updateVersion) : "v" + App.Version);
             versionLink.Accent = news;
@@ -2262,6 +2273,8 @@ namespace Loaleo
             int bw = TextRenderer.MeasureText(backLink.Text ?? "", Theme.SmallBold).Width + Theme.S(10);
             backLink.SetBounds(hx - Theme.S(2), 0, bw, h);
             int vw = TextRenderer.MeasureText(versionLink.Text, versionLink.TextFont).Width + Theme.S(8);
+            int left = backLink.Visible ? backLink.Right + Theme.S(8) : hx + Theme.S(90);   // never over the title or the switches
+            vw = Math.Min(vw, header.Width - hx - b - left);
             versionLink.SetBounds(header.Width - hx - b - vw, 0, vw, h);
             int x = hx + TextRenderer.MeasureText("loaleo", Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(4);
             modeButton.SetBounds(x, (h - b) / 2, b, b);
@@ -2309,7 +2322,17 @@ namespace Loaleo
         void ShowMessage(string text, EventHandler onClick)
         {
             messageClick = onClick;
-            if (text == null) { message.Visible = false; return; }
+            message.Visible = false;
+            // like Xifez: a short word top right next to the close button, then the version again
+            if (text == null)
+            {
+                bool update = versionNote == L.T("msg.update.checking") || versionNote == L.T("msg.update.loading");
+                if (versionNote != null && !update) VersionNote(null, 0);
+                return;
+            }
+            VersionNote(text, text.EndsWith("\u2026") ? 0 : 4);
+            return;
+#pragma warning disable 162
             message.Title = text;
             message.RightText = onClick != null ? L.T("msg.open") : null;
             message.Cursor = onClick != null ? Cursors.Hand : Cursors.Default;
@@ -2317,6 +2340,7 @@ namespace Loaleo
             message.Height = TextRenderer.MeasureText(text, Theme.Normal).Width > avail ? Theme.S(50) : Theme.S(38);
             message.Visible = true;
             message.Invalidate();
+#pragma warning restore 162
         }
 
         void ShowMessage(string text) { ShowMessage(text, null); }
@@ -2756,7 +2780,7 @@ namespace Loaleo
             {
                 bool on = !Hotkey.Installed;
                 Hotkey.Set(on);
-                ShowMessage(L.T(on ? "msg.hotkey.on" : "msg.hotkey.off"));
+                ShowMessage(null);   // the switch shows it
             }
             catch (Exception ex) { App.Log("hotkey", ex); ShowMessage(L.T("msg.failed")); }
             Rebuild();
@@ -2842,7 +2866,7 @@ namespace Loaleo
                     Process p = Process.Start(psi);
                     p.WaitForExit();
                     bool ok = Tasks.Exists(task) == on;
-                    result = ok ? L.F(on ? "msg.task.on" : "msg.task.off", L.T(labelKey)) : L.T("msg.failed");
+                    result = ok ? null : L.T("msg.failed");   // the switch shows it
                 }
                 catch (Win32Exception) { result = L.T("msg.declined"); }
                 catch (Exception ex) { App.Log("admin", ex); result = L.T("msg.failed"); }
@@ -2866,7 +2890,7 @@ namespace Loaleo
             {
                 if (!popup.Changed) return;
                 SyncBackground();
-                ShowMessage(L.T("msg.rules.saved"));
+                ShowMessage(null);
                 Rebuild();
             };
             popup.Show(this);
@@ -2938,7 +2962,8 @@ namespace Loaleo
             if (job.Done && job.Kind == "check") { ShowMessage(null); ShowView("job"); return; }   // the result list
             if (job.Failed)
             {
-                string why = string.IsNullOrEmpty(job.Error) ? L.T("job.error") : job.Error;   // what happened, from the script
+                if (!string.IsNullOrEmpty(job.Error)) App.Log(job.Kind, new Exception(job.Error));   // details in the log
+                string why = L.T("job.error");
                 job = null;
                 runQueue.Clear();
                 ShowMessage(why);
@@ -3489,16 +3514,16 @@ namespace Loaleo
             if (mode == "--toggle")
             {
                 bool? r = Sound.Toggle();
-                string title = r == null ? L.T("focus.title") : L.T(r == true ? "notice.focus.on" : "notice.focus.off");
-                string text = r == null ? L.T("focus.nodevice") : L.T(r == true ? "focus.muted" : "focus.on");
-                Application.Run(new Notice(title, text, 1400, null));
+                string text = r == null ? L.T("focus.nodevice") : L.T(r == true ? "main.on" : "main.off");
+                Application.Run(new Notice(text, null, 1400, null));
                 return 0;
             }
 
             // --notice "title" "text": small notice in the app's look (used by background scripts)
             if (mode == "--notice")
             {
-                Application.Run(new Notice(args.Length > 1 ? args[1] : App.Name, args.Length > 2 ? args[2] : "", 5000, null));
+                string a1 = args.Length > 1 ? args[1] : "", a2 = args.Length > 2 ? args[2] : "";
+                Application.Run(new Notice(a2.Length > 0 ? a2 : a1, null, 5000, null));
                 return 0;
             }
 
@@ -3518,8 +3543,8 @@ namespace Loaleo
                     try { Updater.Install(); } catch (Exception ex) { App.Log("update", ex); }
                     return 0;
                 }
-                Application.Run(new Notice(App.Name, L.F("msg.update", v), 12000,
-                    delegate { try { Process.Start(App.Exe); } catch { } }));
+                Application.Run(new Notice(L.F("msg.update", v), L.T("msg.open"), 12000,
+                    delegate { try { Updater.Install(); } catch (Exception ex) { App.Log("update", ex); try { Process.Start(App.Exe); } catch { } } }));
                 return 0;
             }
 
