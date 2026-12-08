@@ -1,0 +1,30 @@
+name: Check
+on:
+  push:
+    branches: [logo-test]
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = "$PWD\src"
+          # the real Build-App from Setup.ps1
+          $InstallDir = $src; $Exe = "$src\loaleo-pc-tool.exe"
+          $t = Get-Content src\Setup.ps1 -Raw -Encoding UTF8
+          $ast = [Management.Automation.Language.Parser]::ParseInput($t, [ref]$null, [ref]$null)
+          $fn = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Build-App' }, $true)
+          Invoke-Expression $fn.Extent.Text
+          Build-App
+          Write-Host "ok: gebaut $((Get-Item $Exe).VersionInfo.ProductVersion)"
+          $p = Start-Process $Exe -PassThru; Start-Sleep 10; $p.Refresh()
+          if ($p.HasExited) { throw 'FEHLER: App beendet' }
+          Add-Type -AssemblyName System.Drawing
+          Add-Type 'using System;using System.Runtime.InteropServices;public class U{[DllImport("user32.dll")]public static extern IntPtr SendMessage(IntPtr h,int m,IntPtr w,IntPtr l);}'
+          $i = [Drawing.Icon]::FromHandle([U]::SendMessage($p.MainWindowHandle, 0x7F, [IntPtr]1, [IntPtr]0)); $c = $i.ToBitmap().GetPixel(4, 12)
+          Write-Host "ok: Symbol $($i.Width) px, Farbe $($c.R) $($c.G) $($c.B)"
+          if ($i.Width -ne 24 -or $c.R -ne 255 -or $c.G -ne 90) { throw 'FEHLER: Symbol' }
+          $p.Kill()
