@@ -1,24 +1,25 @@
 ﻿<#
-    loaleo PC Tool - admin actions (always started with an admin prompt)
+    Etsik - admin actions (always started with an admin prompt)
     -Actions  comma-separated list, run in this order:
         install-cleanup  monthly cleanup reminder
         remove-cleanup
         install-updates  silent app updates (on-demand task with highest privileges)
         remove-updates
         refresh          update the files in the admin-only folder (after an app update)
+        remove-legacy    tasks and folder of the old name loaleo PC Tool (run first)
         remove-all       everything above + the admin-only folder (used by uninstall)
     Exit code 0 = all actions succeeded.
 #>
 param([string]$Actions = '')
 
 $AppDir      = $PSScriptRoot
-$SecureDir   = Join-Path $env:ProgramData 'loaleo PC Tool'
-$SecureExe   = Join-Path $SecureDir 'loaleo-pc-tool.exe'
-$CleanupTask = 'loaleo PC Tool - Cleanup'
-$UpdateTask  = 'loaleo PC Tool - App updates'
+$SecureDir   = Join-Path $env:ProgramData 'Etsik'
+$SecureExe   = Join-Path $SecureDir 'etsik.exe'
+$CleanupTask = 'Etsik - Cleanup'
+$UpdateTask  = 'Etsik - App updates'
 $PsExe       = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 # Everything the elevated tasks run - copied into the admin-only folder
-$SecureFiles = 'loaleo-pc-tool.exe', 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Lang.ps1', 'lang\de.txt', 'lang\en.txt'
+$SecureFiles = 'etsik.exe', 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Lang.ps1', 'lang\de.txt', 'lang\en.txt'
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 2 }
@@ -106,6 +107,17 @@ foreach ($a in ($Actions -split '[,\s]+' | Where-Object { $_ })) {
                     # tasks from older versions -> current action (no window)
                     if (Get-ScheduledTask -TaskName $UpdateTask -ErrorAction SilentlyContinue) { Install-Updates }
                 }
+            }
+            'remove-legacy' {
+                # loaleo PC Tool -> Etsik: old tasks and folder go, the date of the last cleanup moves along
+                $old = Join-Path $env:ProgramData 'loaleo PC Tool'
+                foreach ($n in 'loaleo PC Tool - Cleanup', 'loaleo PC Tool - App updates') { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
+                $last = Join-Path $old 'last-cleanup.txt'
+                if ((Test-Path -LiteralPath $last) -and -not (Test-Path -LiteralPath (Join-Path $SecureDir 'last-cleanup.txt'))) {
+                    New-Item -ItemType Directory -Path $SecureDir -Force | Out-Null
+                    Copy-Item -LiteralPath $last -Destination $SecureDir -Force
+                }
+                Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
             }
             'remove-all' {
                 Remove-Cleanup

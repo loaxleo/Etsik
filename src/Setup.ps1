@@ -1,8 +1,9 @@
 ﻿<#
-    loaleo PC Tool - install, update & uninstall. Runs without a window and asks nothing:
+    Etsik (formerly loaleo PC Tool) - install, update & uninstall. Runs without a window and asks nothing:
     Install:   double-click "Install.cmd" - the app opens at the end, that is the confirmation
     Update:    started by the app (-Update), keeps your settings
-    Uninstall: Windows Settings > Apps > loaleo PC Tool > Uninstall
+    Uninstall: Windows Settings > Apps > Etsik > Uninstall
+    An installed loaleo PC Tool is moved over: settings, Wi-Fi rules, battery history, tasks.
     Anything that needs admin rights (reminder, silent app updates) is turned on in the app.
 #>
 param(
@@ -12,24 +13,45 @@ param(
 )
 
 $SourceDir = $PSScriptRoot
+
+# --- the old name: loaleo PC Tool -> Etsik. Data first, so the texts find the settings.
+$Legacy = @{
+    Install = Join-Path $env:LOCALAPPDATA 'Programs\loaleo PC Tool'
+    State   = Join-Path $env:LOCALAPPDATA 'loaleo PC Tool'
+    Secure  = Join-Path $env:ProgramData 'loaleo PC Tool'
+    Key     = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoPCTool'
+    Links   = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'loaleo PC Tool.lnk'),
+                (Join-Path ([Environment]::GetFolderPath('Desktop'))  'loaleo PC Tool.lnk'),
+                (Join-Path ([Environment]::GetFolderPath('Programs')) 'loaleo Fokusmodus (Strg+Alt+M).lnk'),
+                (Join-Path ([Environment]::GetFolderPath('Programs')) 'loaleo Focus mode (Ctrl+Alt+M).lnk'))
+    Tasks   = @('loaleo PC Tool - Cleanup', 'loaleo PC Tool - App updates')
+}
+$NewState = Join-Path $env:LOCALAPPDATA 'Etsik'
+if ((Test-Path -LiteralPath $Legacy.State) -and -not (Test-Path -LiteralPath $NewState) -and -not $Uninstall) {
+    Stop-Process -Name 'loaleo-pc-tool' -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    try { Move-Item -LiteralPath $Legacy.State -Destination $NewState -ErrorAction Stop }
+    catch { Copy-Item -LiteralPath $Legacy.State -Destination $NewState -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 . (Join-Path $SourceDir 'Lang.ps1')
 
-$AppName     = 'loaleo PC Tool'
-$AppVersion  = '6.5'
+$AppName     = 'Etsik'
+$AppVersion  = '7.0'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName
-$UninstKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoPCTool'
+$UninstKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Etsik'
 $StartLink   = Join-Path ([Environment]::GetFolderPath('Programs')) "$AppName.lnk"
 $DesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop'))  "$AppName.lnk"
-$HotkeyLinks = @('loaleo Fokusmodus (Strg+Alt+M).lnk', 'loaleo Focus mode (Ctrl+Alt+M).lnk') |
+$HotkeyLinks = @('Etsik Fokusmodus (Strg+Alt+M).lnk', 'Etsik Focus mode (Ctrl+Alt+M).lnk') |
                ForEach-Object { Join-Path ([Environment]::GetFolderPath('Programs')) $_ }
-$Exe         = Join-Path $InstallDir 'loaleo-pc-tool.exe'
-$CleanupTask = 'loaleo PC Tool - Cleanup'
-$UpdateTask  = 'loaleo PC Tool - App updates'
+$Exe         = Join-Path $InstallDir 'etsik.exe'
+$CleanupTask = 'Etsik - Cleanup'
+$UpdateTask  = 'Etsik - App updates'
 $PsExe       = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $AppFiles    = 'App.cs', 'Background.ps1', 'Check.ps1', 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Admin.ps1',
-               'Setup.ps1', 'Lang.ps1', 'loaleo.ico', 'lang\de.txt', 'lang\en.txt'
+               'Setup.ps1', 'Lang.ps1', 'etsik.ico', 'lang\de.txt', 'lang\en.txt'
 
 try { $Host.UI.RawUI.WindowTitle = "$AppName - Setup" } catch { }
 
@@ -54,7 +76,7 @@ function Write-Fail([string]$Text) { Write-Host "  x  $Text" -ForegroundColor Re
 function Test-TaskExists([string]$Name) { return [bool](Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
 
 function Stop-RunningApp {
-    Stop-Process -Name 'loaleo-pc-tool' -Force -ErrorAction SilentlyContinue
+    Stop-Process -Name 'etsik', 'loaleo-pc-tool' -Force -ErrorAction SilentlyContinue
     # window of version 3.x (PowerShell)
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -like '*loaleo-PC-Tool.ps1*' } |
@@ -77,7 +99,7 @@ function Build-App {
     $cp.GenerateExecutable = $true
     $cp.GenerateInMemory   = $false
     $cp.OutputAssembly     = $Exe
-    $cp.CompilerOptions    = "/target:winexe /platform:anycpu /optimize+ /win32icon:`"$InstallDir\loaleo.ico`""
+    $cp.CompilerOptions    = "/target:winexe /platform:anycpu /optimize+ /win32icon:`"$InstallDir\etsik.ico`""
     foreach ($r in 'System.dll', 'System.Core.dll', 'System.Xml.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll',
                    'Microsoft.CSharp.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll') {
         [void]$cp.ReferencedAssemblies.Add($r)
@@ -121,7 +143,7 @@ foreach (`$i in @($($ids -join ','))) { try { Wait-Process -Id `$i -Timeout 3600
 for (`$n = 0; `$n -lt 10; `$n++) {
     Start-Sleep -Seconds 1
     if (`$zip) { Remove-Item -LiteralPath `$zip -Force -ErrorAction SilentlyContinue }
-    if (`$folder -like (Join-Path `$env:TEMP 'loaleo-update-*')) { Remove-Item -LiteralPath `$folder -Recurse -Force -ErrorAction SilentlyContinue }   # our own update download
+    if ((`$folder -like (Join-Path `$env:TEMP 'etsik-update-*')) -or (`$folder -like (Join-Path `$env:TEMP 'loaleo-update-*'))) { Remove-Item -LiteralPath `$folder -Recurse -Force -ErrorAction SilentlyContinue }   # our own update download
     elseif (`$folder -and (Test-Path -LiteralPath `$folder)) {
         `$inner = @(Get-ChildItem -LiteralPath `$folder -Directory -Force -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path `$_.FullName 'Install.cmd') })
         foreach (`$d in @(`$inner | ForEach-Object { `$_.FullName }) + `$folder) {
@@ -223,13 +245,15 @@ if ($Uninstall) {
 # ==============================================================================
 # INSTALL / UPDATE
 # ==============================================================================
-$isUpdate = Test-Path -LiteralPath $UninstKey
+$fromLegacy = Test-Path -LiteralPath $Legacy.Key   # loaleo PC Tool is installed
+$isUpdate   = (Test-Path -LiteralPath $UninstKey) -or $fromLegacy
 
 # no questions: a new install gets the defaults, a reinstall or update keeps what is there
-$wantDesktop  = (-not $isUpdate) -or (Test-Path -LiteralPath $DesktopLink)
-$wantHotkey   = (-not $isUpdate) -or [bool]($HotkeyLinks | Where-Object { Test-Path -LiteralPath $_ })
-$wantSchedule = Test-TaskExists $CleanupTask   # turned on in the app (needs admin)
-$wantUpdates  = Test-TaskExists $UpdateTask    # turned on in the app (needs admin)
+$wantDesktop  = (-not $isUpdate) -or (Test-Path -LiteralPath $DesktopLink) -or (Test-Path -LiteralPath $Legacy.Links[1])
+$wantHotkey   = (-not $isUpdate) -or [bool](($HotkeyLinks + $Legacy.Links[2..3]) | Where-Object { Test-Path -LiteralPath $_ })
+$wantSchedule = (Test-TaskExists $CleanupTask) -or (Test-TaskExists $Legacy.Tasks[0])   # turned on in the app (needs admin)
+$wantUpdates  = (Test-TaskExists $UpdateTask) -or (Test-TaskExists $Legacy.Tasks[1])
+$legacyAdmin  = (Test-TaskExists $Legacy.Tasks[0]) -or (Test-TaskExists $Legacy.Tasks[1]) -or (Test-Path -LiteralPath $Legacy.Secure)
 $updateMode   = Get-LoaleoSetting 'update' 'notify'
 $download     = if ($Update) { $null } else { Get-DownloadToDelete }
 
@@ -261,7 +285,7 @@ try {
     $shell  = New-Object -ComObject WScript.Shell
     Get-ChildItem -LiteralPath $pinned -Filter '*.lnk' -ErrorAction SilentlyContinue | ForEach-Object {
         $l = $shell.CreateShortcut($_.FullName)
-        $isOurs = ($l.TargetPath -like "$InstallDir*") -or ($l.Arguments -like '*loaleo-PC-Tool.ps1*')
+        $isOurs = ($l.TargetPath -like "$InstallDir*") -or ($l.TargetPath -like "$($Legacy.Install)*") -or ($l.Arguments -like '*loaleo-PC-Tool.ps1*')
         if ($isOurs -and $l.Arguments -notlike '*-Mode*' -and $l.Arguments -notlike '*--toggle*') { Set-AppShortcut $l }
     }
     Start-Process -FilePath "$env:WINDIR\System32\ie4uinit.exe" -ArgumentList '-show' -WindowStyle Hidden -ErrorAction SilentlyContinue
@@ -283,6 +307,13 @@ try {
     Set-ItemProperty -Path $UninstKey -Name NoModify      -Value 1 -Type DWord
     Set-ItemProperty -Path $UninstKey -Name NoRepair      -Value 1 -Type DWord
     Write-Step (T 'setup.s.listed')
+
+    # the old name: entry, shortcuts and program folder go (data has already moved)
+    if ($fromLegacy -or (Test-Path -LiteralPath $Legacy.Install)) {
+        Remove-Item -LiteralPath $Legacy.Key -Recurse -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $Legacy.Links -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $Legacy.Install -Recurse -Force -ErrorAction SilentlyContinue
+    }
 } catch {
     [void](Show-Box (T 'setup.failed' $_.Exception.Message) 'OK' 'Error')
     exit 1
@@ -300,6 +331,7 @@ Write-Step (T 'setup.s.background')
 
 # --- Admin part: one prompt for everything -----------------------------------------------
 $actions = @()
+if ($legacyAdmin) { $actions += 'remove-legacy' }   # first: old tasks out, date of the last cleanup over
 if ($wantSchedule) { $actions += 'install-cleanup' } elseif (Test-TaskExists $CleanupTask) { $actions += 'remove-cleanup' }
 if ($wantUpdates)  { $actions += 'install-updates' } elseif (Test-TaskExists $UpdateTask)  { $actions += 'remove-updates' }
 if ((Test-Path -LiteralPath $SecureDir) -and -not ($wantSchedule -or $wantUpdates)) { $actions += 'refresh' }

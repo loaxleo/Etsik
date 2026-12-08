@@ -1,5 +1,5 @@
 ﻿<#
-    loaleo PC Tool - background work (always started without a window)
+    Etsik - background work (always started without a window)
     -Apply   apply / undo the Wi-Fi rules for the current network
     -Sync    create or remove this user's background tasks to match the settings
              (Wi-Fi rules, update check) and tidy up older versions
@@ -10,14 +10,14 @@ param([switch]$Apply, [switch]$Sync, [switch]$Remove)
 . (Join-Path $PSScriptRoot 'Lang.ps1')
 
 $AppDir       = $PSScriptRoot
-$Exe          = Join-Path $AppDir 'loaleo-pc-tool.exe'
-$StateDir     = Join-Path $env:LOCALAPPDATA 'loaleo PC Tool'
+$Exe          = Join-Path $AppDir 'etsik.exe'
+$StateDir     = Join-Path $env:LOCALAPPDATA 'Etsik'
 $RulesFile    = Join-Path $StateDir 'wifi-rules.txt'
 $RuleStateDir = Join-Path $StateDir 'rule-state'
 $ErrorLog     = Join-Path $StateDir 'error.log'
-$RulesTask    = 'loaleo PC Tool - Wi-Fi rules'
-$CheckTask    = 'loaleo PC Tool - Update check'
-$OldTasks     = @('loaleo PC Tool - Campus Wi-Fi')
+$RulesTask    = 'Etsik - Wi-Fi rules'
+$CheckTask    = 'Etsik - Update check'
+$OldTasks     = @('loaleo PC Tool - Campus Wi-Fi', 'loaleo PC Tool - Wi-Fi rules', 'loaleo PC Tool - Update check')   # older versions and names
 $RuleKeys     = @('mute', 'volume', 'saver', 'btoff', 'bton')
 New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
 

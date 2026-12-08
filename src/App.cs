@@ -1,4 +1,4 @@
-// loaleo PC Tool - Windows app
+// Etsik - Windows app (formerly loaleo PC Tool)
 // Compiled on your PC during setup (no ready-made .exe in the repository).
 // C# 5 / .NET Framework 4 / WinForms: starts fast, needs little memory.
 using System;
@@ -18,10 +18,10 @@ using System.Windows.Forms;
 using System.Xml;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.5.0.0")]
+[assembly: System.Reflection.AssemblyTitle("Etsik")]
+[assembly: System.Reflection.AssemblyProduct("Etsik")]
+[assembly: System.Reflection.AssemblyVersion("7.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.0.0.0")]
 
 namespace Loaleo
 {
@@ -30,17 +30,17 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.5";
+        public const string Version = "7.0";
         public const string Repo = "loaxleo/loaleo_pc_tool";
-        public const string Name = "loaleo PC Tool";
-        public const string CleanupTask = "loaleo PC Tool - Cleanup";
-        public const string UpdateTask = "loaleo PC Tool - App updates";
+        public const string Name = "Etsik";
+        public const string CleanupTask = "Etsik - Cleanup";
+        public const string UpdateTask = "Etsik - App updates";
 
         public static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
         public static readonly string StateDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "loaleo PC Tool");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Etsik");
         public static readonly string SecureDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "loaleo PC Tool");
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Etsik");
         public static readonly string PsExe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
 
         public static string Exe { get { return Application.ExecutablePath; } }
@@ -269,7 +269,7 @@ namespace Loaleo
     static class Hotkey
     {
         static string Programs { get { return Environment.GetFolderPath(Environment.SpecialFolder.Programs); } }
-        static readonly string[] Names = { "loaleo Fokusmodus (Strg+Alt+M).lnk", "loaleo Focus mode (Ctrl+Alt+M).lnk" };
+        static readonly string[] Names = { "Etsik Fokusmodus (Strg+Alt+M).lnk", "Etsik Focus mode (Ctrl+Alt+M).lnk" };
 
         public static bool Installed
         {
@@ -879,12 +879,12 @@ namespace Loaleo
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
             using (var wc = new WebClient())
             {
-                wc.Headers.Add("User-Agent", "loaleo-pc-tool");
+                wc.Headers.Add("User-Agent", "etsik");
                 wc.Encoding = Encoding.UTF8;
                 string json = wc.DownloadString("https://api.github.com/repos/" + App.Repo + "/releases/latest");
                 Match tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
                 // the release ZIP with the fixed name; older releases only have GitHub's source ZIP
-                Match zip = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+/loaleo_pc_tool\\.zip)\"");
+                Match zip = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+/(?:Etsik|loaleo_pc_tool)\\.zip)\"");
                 if (!zip.Success) zip = Regex.Match(json, "\"zipball_url\"\\s*:\\s*\"([^\"]+)\"");
                 if (zip.Success) zipUrl = zip.Groups[1].Value;
                 return tag.Success ? tag.Groups[1].Value.TrimStart('v', 'V') : null;
@@ -924,13 +924,13 @@ namespace Loaleo
             string url;
             string latest = Latest(out url);
             if (latest == null || url == null) throw new Exception(L.T("upd.none"));
-            string temp = Path.Combine(Path.GetTempPath(), "loaleo-update-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
+            string temp = Path.Combine(Path.GetTempPath(), "etsik-update-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
             Directory.CreateDirectory(temp);
             string zipFile = Path.Combine(temp, "release.zip");
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
             using (var wc = new WebClient())
             {
-                wc.Headers.Add("User-Agent", "loaleo-pc-tool");
+                wc.Headers.Add("User-Agent", "etsik");
                 wc.DownloadFile(url, zipFile);
             }
             string folder = Path.Combine(temp, "x");
@@ -1071,12 +1071,15 @@ namespace Loaleo
         public static float Scale = 1f;
         public static int S(float v) { return (int)Math.Round(v * Scale); }
 
-        public static readonly Font Normal = new Font("Segoe UI", 9.75f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.75f);
-        public static readonly Font Small = new Font("Segoe UI", 8.25f);
-        public static readonly Font SmallBold = new Font("Segoe UI Semibold", 8.25f);
-        public static readonly Font Title = new Font("Segoe UI Semibold", 11.25f);
-        public static readonly Font Big = new Font("Segoe UI Light", 26f);
+        // in pixels times the Windows scale, like Xifez: text and layout always grow together
+        public static Font Normal, Bold, Small, SmallBold, Title, Big;
+        static Font Px(string name, float px) { return new Font(name, px * Scale, GraphicsUnit.Pixel); }
+        public static void MakeFonts()
+        {
+            Normal = Px("Segoe UI", 13); Bold = Px("Segoe UI Semibold", 13);
+            Small = Px("Segoe UI", 11); SmallBold = Px("Segoe UI Semibold", 11);
+            Title = Px("Segoe UI Semibold", 15); Big = Px("Segoe UI Light", 35);
+        }
 
         public static void Load()
         {
@@ -1207,7 +1210,7 @@ namespace Loaleo
                 return;
             }
 
-            int pad = Theme.S(Speaker > 0 ? 14 : 14);
+            int pad = Theme.S(9);
             int x = (int)card.X + pad;
             if (Speaker > 0)
             {
@@ -1296,7 +1299,7 @@ namespace Loaleo
             else Drag.Attach(this);
         }
 
-        int Inset { get { return Theme.S(15); } }
+        int Inset { get { return Theme.S(10); } }
 
         public int NeededHeight(int width)
         {
@@ -1561,14 +1564,14 @@ namespace Loaleo
             Drag.Attach(this);
         }
 
-        int TextX { get { return Theme.S(15) + Theme.S(8) + Theme.S(10); } }
+        int TextX { get { return Theme.S(10) + Theme.S(8) + Theme.S(10); } }
         int Line { get { return TextRenderer.MeasureText("Ag", Theme.Normal).Height + Theme.S(4); } }
         int SmallLine { get { return TextRenderer.MeasureText("Ag", Theme.Small).Height + Theme.S(1); } }
 
         // value next to the label when both fit, else below it
         bool Stacked(int width)
         {
-            int room = width - TextX - Theme.S(15);
+            int room = width - TextX - Theme.S(10);
             return TextRenderer.MeasureText(Label, Theme.Normal).Width + Theme.S(16) + TextRenderer.MeasureText(Value, Theme.Small).Width > room;
         }
 
@@ -1585,7 +1588,7 @@ namespace Loaleo
             Palette p = Theme.P;
             Graphics g = e.Graphics;
             g.Clear(p.Bg);
-            int x = Theme.S(15), d = Theme.S(6), lh = Line, sh = SmallLine;
+            int x = Theme.S(10), d = Theme.S(6), lh = Line, sh = SmallLine;
             Color label = Issue ? p.Text : p.Muted;
             if (Box >= 0)
             {
@@ -1607,7 +1610,7 @@ namespace Loaleo
                 using (var b = new SolidBrush(Theme.Led)) g.FillEllipse(b, x + Theme.S(1), (lh - d) / 2, d, d);
                 g.SmoothingMode = SmoothingMode.Default;
             }
-            int tx = TextX, tw = Width - tx - Theme.S(15);
+            int tx = TextX, tw = Width - tx - Theme.S(10);
             var ellipsis = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             int y = 0;
             if (Stacked(Width))
@@ -2080,12 +2083,13 @@ namespace Loaleo
             KeyPreview = true;
             DoubleBuffered = true;
             // exactly the taskbar size (24 x scale); otherwise Windows resizes it and it gets blurry
-            try { Icon = new Icon(App.InDir("loaleo.ico"), Theme.S(24), Theme.S(24)); }
+            try { Icon = new Icon(App.InDir("etsik.ico"), Theme.S(24), Theme.S(24)); }
             catch { try { Icon = Icon.ExtractAssociatedIcon(App.Exe); } catch { } }
 
             // same size and margins as Xifez
             ClientSize = new Size(Theme.S(300), Theme.S(380));
-            Padding = new Padding(Theme.S(20), Theme.S(16), Theme.S(20), Theme.S(16));
+            // content 10 from the edge (row highlights), text and head 20 - exactly as in Xifez
+            Padding = new Padding(Theme.S(10), Theme.S(16), Theme.S(10), Theme.S(16));
             PlaceWindow();
             Drag.Attach(this);
 
@@ -2206,7 +2210,7 @@ namespace Loaleo
             Palette p = Theme.P;
             e.Graphics.Clear(p.Bg);
             if (view != "main") return;
-            TextRenderer.DrawText(e.Graphics, "loaleo", Theme.Bold, new Rectangle(0, 0, header.Width, header.Height), p.Text, Theme.Left | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(e.Graphics, "loaleo", Theme.Bold, new Rectangle(HeadInset, 0, header.Width, header.Height), p.Text, Theme.Left | TextFormatFlags.NoPadding);
         }
 
         // main: name, switches, numbers; other pages: "‹ title" (back) and close
@@ -2218,7 +2222,7 @@ namespace Loaleo
             statBattery.Visible = main && batteryShown;
             backLink.Visible = !main;
             backLink.Text = "\u2039  " + (pageTitle ?? "");
-            versionLink.Visible = main || view == "settings";
+            versionLink.Visible = main;   // only on the main screen, like Xifez
             UpdateVersionLink();
             LayoutHeader();
             header.Invalidate();
@@ -2250,19 +2254,21 @@ namespace Loaleo
         }
         void VersionNoteDone(object s, EventArgs e) { versionTimer.Stop(); versionNote = null; UpdateVersionLink(); }
 
+        static int HeadInset { get { return Theme.S(10); } }   // head text 20 from the window edge
+
         void LayoutHeader()
         {
-            int h = header.Height, b = Theme.S(26);
+            int h = header.Height, b = Theme.S(26), hx = HeadInset;
             int bw = TextRenderer.MeasureText(backLink.Text ?? "", Theme.SmallBold).Width + Theme.S(10);
-            backLink.SetBounds(-Theme.S(2), 0, bw, h);
+            backLink.SetBounds(hx - Theme.S(2), 0, bw, h);
             int vw = TextRenderer.MeasureText(versionLink.Text, versionLink.TextFont).Width + Theme.S(8);
-            versionLink.SetBounds(header.Width - b - vw, 0, vw, h);
-            int x = TextRenderer.MeasureText("loaleo", Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(4);
+            versionLink.SetBounds(header.Width - hx - b - vw, 0, vw, h);
+            int x = hx + TextRenderer.MeasureText("loaleo", Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(4);
             modeButton.SetBounds(x, (h - b) / 2, b, b);
             colorButton.SetBounds(x + b, (h - b) / 2, b, b);
-            closeButton.SetBounds(header.Width - b + Theme.S(6), (h - b) / 2, b, b);
+            closeButton.SetBounds(header.Width - hx - b + Theme.S(6), (h - b) / 2, b, b);
             int bwid = statBattery.Needed();
-            statBattery.SetBounds(header.Width - b - vw - Theme.S(8) - bwid, 0, bwid, h);
+            statBattery.SetBounds(header.Width - hx - b - vw - Theme.S(8) - bwid, 0, bwid, h);
         }
 
         // the battery in the header (laptops only)
@@ -2654,7 +2660,7 @@ namespace Loaleo
             if (chart.Values.Count >= 2)
             {
                 Add(chart, Theme.S(92), Theme.S(8));
-                chart.SetBounds(Theme.S(15), chart.Top, body.ClientSize.Width - Theme.S(30), chart.Height);
+                chart.SetBounds(Theme.S(10), chart.Top, body.ClientSize.Width - Theme.S(20), chart.Height);
             }
             else AddNote(L.T(batteryLoading ? "bat.loading" : "bat.nohistory"), Theme.S(14));
 
@@ -2713,7 +2719,7 @@ namespace Loaleo
         void BuildWinget()
         {
             AddCaption(L.T("winget.caption"));
-            AddNote(L.T("winget.why"), Theme.S(14));
+            AddHint(L.T("winget.why"), Theme.S(14));
             AddPills(new[] { L.T("winget.install"), L.T("winget.later") },
                      new EventHandler[] { delegate { InstallWinget(); }, delegate { ShowMessage(null); ShowView("auto"); } }, 0);
             AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("auto"); });
@@ -2932,9 +2938,10 @@ namespace Loaleo
             if (job.Done && job.Kind == "check") { ShowMessage(null); ShowView("job"); return; }   // the result list
             if (job.Failed)
             {
+                string why = string.IsNullOrEmpty(job.Error) ? L.T("job.error") : job.Error;   // what happened, from the script
                 job = null;
                 runQueue.Clear();
-                ShowMessage(L.T("job.error"));
+                ShowMessage(why);
                 if (view == "main") Rebuild();
                 return;
             }
@@ -3030,6 +3037,7 @@ namespace Loaleo
                         if (job != j) return;
                         job = null;
                         jobTimer.Stop();
+                        runQueue.Clear();   // "do it all" stops too
                         ShowView("main");
                         ShowMessage(error);
                     });
@@ -3169,7 +3177,7 @@ namespace Loaleo
             var sub = new Caption(false);
             sub.Muted = true;
             sub.Text = todos.Count == 0 ? L.T("job.check.ok") : todos.Count == 1 ? L.T("job.check.one") : L.T("job.check.issues");
-            Add(sub, Theme.S(20), Theme.S(22));
+            Add(sub, Theme.S(20), Theme.S(12));
             ResultLine wuLine = null;
             foreach (string[] td in todos)
             {
@@ -3188,10 +3196,10 @@ namespace Loaleo
                         r.Box = todos.Count == 1 ? 1 : 0; r.Cursor = Cursors.Hand; wuLine = r;
                         break;
                 }
-                Add(r, r.Needed(body.ClientSize.Width), Theme.S(8));
+                Add(r, r.Needed(body.ClientSize.Width), Theme.S(todos.Count > 4 ? 2 : 8));   // up to six fit
             }
             if (todos.Count == 0) return;
-            y += Theme.S(16);
+            y += Theme.S(todos.Count > 4 ? 6 : 16);
             ResultLine wu = wuLine;
             AddPills(new[] { L.T("todo.run") }, new EventHandler[] { delegate
             {
@@ -3284,7 +3292,7 @@ namespace Loaleo
             int padX = Theme.S(names.Length >= 3 ? 26 : 40), minW = Theme.S(names.Length >= 3 ? 90 : 110);
             if (names.Length >= 3) gap = Theme.S(8);
             for (int i = 0; i < names.Length; i++) { widths[i] = Math.Max(minW, TextRenderer.MeasureText(names[i], Theme.Bold).Width + padX); total += widths[i] + gap; }
-            bool stack = total > w - Theme.S(30);
+            bool stack = total > w - Theme.S(20);
             int x = (w - total) / 2;
             for (int i = 0; i < names.Length; i++)
             {
@@ -3292,7 +3300,7 @@ namespace Loaleo
                 pill.Text = names[i];
                 pill.Primary = i == primary;
                 pill.Click += acts[i];
-                if (stack) { int pw = w - Theme.S(30); pill.SetBounds(Theme.S(15), y, pw, h); y += h + Theme.S(8); }
+                if (stack) { int pw = w - Theme.S(20); pill.SetBounds(Theme.S(10), y, pw, h); y += h + Theme.S(8); }
                 else { pill.SetBounds(x, y, widths[i], h); x += widths[i] + gap; }
                 body.Controls.Add(pill);
             }
@@ -3309,9 +3317,9 @@ namespace Loaleo
             c.TextFont = font;
             c.Muted = muted;
             c.Text = text;
-            int h = TextRenderer.MeasureText(text, font, new Size(body.ClientSize.Width - Theme.S(30), 1000), Theme.Wrap).Height + Theme.S(4);
+            int h = TextRenderer.MeasureText(text, font, new Size(body.ClientSize.Width - Theme.S(20), 1000), Theme.Wrap).Height + Theme.S(4);
             c.Wrap = true;
-            c.SetBounds(Theme.S(15), y, body.ClientSize.Width - Theme.S(30), h);
+            c.SetBounds(Theme.S(10), y, body.ClientSize.Width - Theme.S(20), h);
             body.Controls.Add(c);
             y += h + gapAfter;
         }
@@ -3440,6 +3448,8 @@ namespace Loaleo
     static class Program
     {
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+        [DllImport("user32.dll")] static extern uint GetDpiForSystem();
 
         [STAThread]
         static int Main(string[] args)
@@ -3464,10 +3474,15 @@ namespace Loaleo
                 catch (Exception ex) { App.Log("startup-set-admin", ex); return 1; }
             }
 
-            try { SetProcessDPIAware(); } catch { }
+            // same as Xifez: per-monitor aware, everything sized with the Windows scale (125 % -> 375 x 475)
+            bool dpi = false;
+            try { dpi = SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
+            if (!dpi) try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
+            try { uint sys = GetDpiForSystem(); if (sys > 0) Theme.Scale = Math.Max(Theme.Scale, sys / 96f); } catch { }
+            Theme.MakeFonts();
             L.Load(Settings.Get("lang", "de"));
             Theme.Load();
 
@@ -3510,8 +3525,8 @@ namespace Loaleo
 
             // window: only one at a time - a second start brings the open one to the front
             bool created;
-            using (var mutex = new Mutex(true, "Local\\loaleoPCTool", out created))
-            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoPCTool.show"))
+            using (var mutex = new Mutex(true, "Local\\loaleoEtsik", out created))
+            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoEtsik.show"))
             {
                 if (!created) { signal.Set(); return 0; }
                 var form = new MainForm();

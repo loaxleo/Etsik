@@ -1,9 +1,9 @@
-# loaleo PC Tool - English
+# Etsik - English
 # Format: key=text   {0} {1} ... are replaced, \n = new line
 
 # --- App: general
 back=Back
-caption.settings=SETTINGS
+caption.settings=MORE
 caption.auto=AUTOMATION
 caption.rules=WI-FI RULES
 
@@ -58,7 +58,7 @@ upd.none=No update found.
 msg.update.checking=Checking for updates …
 notice.focus.on=Focus mode on
 notice.focus.off=Focus mode off
-hotkey.desc=loaleo PC Tool: focus mode on/off
+hotkey.desc=Etsik: focus mode on/off
 
 # --- Background (Wi-Fi rules)
 bg.title=Wi-Fi rules
@@ -295,7 +295,7 @@ todo.apps=App updates
 todo.av.off=Turn on virus protection
 todo.av.old=Update virus protection
 todo.disk=Back up your data
-todo.disk.value=Drive reports errors
+todo.disk.value=errors
 todo.startup=Trim startup apps
 todo.wu=Windows Update
 todo.wu.restart=restart

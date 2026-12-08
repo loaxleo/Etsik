@@ -1,5 +1,5 @@
 ﻿<#
-    loaleo PC Tool - PC check & updates
+    Etsik - PC check & updates
     -Progress <file>  no window: results go to the app (see Lang.ps1)
 #>
 param([string]$Progress = '')
@@ -9,8 +9,8 @@ if ($Quiet) { Start-Progress $Progress '' }
 $TotalSteps = 9
 function Step([int]$N, [string]$Text) { if ($Quiet) { Send-Progress 'STEP' $N $TotalSteps $Text } }
 
-$UpdateTask = 'loaleo PC Tool - App updates'
-$Host.UI.RawUI.WindowTitle = "loaleo PC Tool - $(T 'chk.title')"
+$UpdateTask = 'Etsik - App updates'
+$Host.UI.RawUI.WindowTitle = "Etsik - $(T 'chk.title')"
 $script:Issues = 0
 
 function Write-Status {
@@ -35,7 +35,7 @@ function Read-YesNo([string]$Question) {
 
 Clear-Host
 Write-Host ''
-Write-Host "  loaleo PC Tool - $((T 'chk.title').ToUpper())" -ForegroundColor White
+Write-Host "  Etsik - $((T 'chk.title').ToUpper())" -ForegroundColor White
 Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGray
 Write-Host ''
 
@@ -84,7 +84,7 @@ $bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Obje
 $batteryHtml = $null
 if ($bat) {
     Write-Status (T 'chk.battery') "$($bat.EstimatedChargeRemaining) %" 'INFO'
-    $xmlPath = Join-Path $env:TEMP 'loaleo-battery.xml'
+    $xmlPath = Join-Path $env:TEMP 'etsik-battery.xml'
     powercfg.exe /batteryreport /xml /output "$xmlPath" 2>$null | Out-Null
     try {
         [xml]$x = Get-Content -LiteralPath $xmlPath -Raw -ErrorAction Stop
@@ -94,7 +94,7 @@ if ($bat) {
         $value = if ([int]$b.CycleCount -gt 0) { T 'chk.health.cycles' $health $b.CycleCount } else { T 'chk.health.value' $health }
         Write-Status (T 'chk.health') $value $lvl
         if ($lvl -eq 'BAD') { Write-Hint (T 'chk.health.hint') }
-        $batteryHtml = Join-Path $env:TEMP 'loaleo-battery.html'
+        $batteryHtml = Join-Path $env:TEMP 'etsik-battery.html'
     } catch {
         Write-Status (T 'chk.health') (T 'chk.unreadable') 'INFO'
     }

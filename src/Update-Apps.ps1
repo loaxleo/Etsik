@@ -1,15 +1,15 @@
 ﻿<#
-    loaleo PC Tool - app updates
-    Runs as the scheduled task "loaleo PC Tool - App updates" (highest privileges),
-    from the admin-only folder %ProgramData%\loaleo PC Tool. Because the task already
+    Etsik - app updates
+    Runs as the scheduled task "Etsik - App updates" (highest privileges),
+    from the admin-only folder %ProgramData%\Etsik. Because the task already
     runs elevated, installers do not show an admin prompt.
     Runs without a window; the progress goes to the app (see Lang.ps1).
 #>
 . (Join-Path $PSScriptRoot 'Lang.ps1')
 
-$SecureDir = Join-Path $env:ProgramData 'loaleo PC Tool'
+$SecureDir = Join-Path $env:ProgramData 'Etsik'
 $LogDir    = Join-Path $SecureDir 'logs'
-$Host.UI.RawUI.WindowTitle = "loaleo PC Tool - $(T 'upd.title')"
+$Host.UI.RawUI.WindowTitle = "Etsik - $(T 'upd.title')"
 
 New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction SilentlyContinue | Out-Null
 Start-Progress (Join-Path $SecureDir 'progress\updates.txt') ''
@@ -17,7 +17,7 @@ Send-Progress 'STEP' 0 0 (T 'upd.searching')
 Start-Transcript -Path (Join-Path $LogDir ("app-updates_{0:yyyyMMdd_HHmm}.log" -f (Get-Date))) | Out-Null
 
 Write-Host ''
-Write-Host "  loaleo PC Tool - $((T 'upd.title').ToUpper())" -ForegroundColor White
+Write-Host "  Etsik - $((T 'upd.title').ToUpper())" -ForegroundColor White
 Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGray
 Write-Host ''
 

@@ -1,5 +1,5 @@
 ﻿<#
-    loaleo PC Tool - Clean up C:
+    Etsik - Clean up C:
     Temp files, update/delivery-optimization caches, shader caches, browser caches,
     WinSxS (DISM), optionally Windows.old, hibernation and restore points.
 
@@ -38,13 +38,13 @@ $AutoConfig = @{
     LargeFiles    = $false   # list of large files (nobody reads it in automatic mode)
 }
 $IntervalDays = 28
-$SecureDir    = Join-Path $env:ProgramData 'loaleo PC Tool'      # admin-only folder
+$SecureDir    = Join-Path $env:ProgramData 'Etsik'      # admin-only folder
 $StateFile    = Join-Path $SecureDir 'last-cleanup.txt'
 $LogDir       = Join-Path $SecureDir 'logs'
-$Title        = "loaleo PC Tool - $(T 'cl.title')"
+$Title        = "Etsik - $(T 'cl.title')"
 $PsExe        = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $ProgressPath = Join-Path $SecureDir 'progress\cleanup.txt'
-$AppExe       = Join-Path $env:LOCALAPPDATA 'Programs\loaleo PC Tool\loaleo-pc-tool.exe'
+$AppExe       = Join-Path $env:LOCALAPPDATA 'Programs\Etsik\etsik.exe'
 $TotalSteps   = 12
 $Culture      = [Globalization.CultureInfo]::GetCultureInfo($(if ($script:LangCode -eq 'en') { 'en-US' } else { 'de-DE' }))
 
@@ -241,7 +241,7 @@ function Test-ProcessRunning {
 
 if (-not $Auto) { Clear-Host }
 Write-Host ""
-Write-Host "  loaleo PC Tool - $((T 'cl.title').ToUpper())" -ForegroundColor White
+Write-Host "  Etsik - $((T 'cl.title').ToUpper())" -ForegroundColor White
 Write-Host "  ------------------------------------------------------------" -ForegroundColor DarkGray
 Write-Host ""
 
@@ -452,7 +452,7 @@ if (Ask-YesNo "  $(T 'cl.restore.ask')" -Key RestoreDelete) {
     $srKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
     try {
         Set-ItemProperty -Path $srKey -Name SystemRestorePointCreationFrequency -Value 0 -Type DWord -ErrorAction Stop
-        Checkpoint-Computer -Description "loaleo PC Tool" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+        Checkpoint-Computer -Description "Etsik" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
         Write-Host "  -> $(T 'cl.restore.created')" -ForegroundColor Green
     } catch {
         Write-Warning (T 'cl.restore.failed' $SysDrive)

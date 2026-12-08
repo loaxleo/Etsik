@@ -1,9 +1,9 @@
-# loaleo PC Tool - Deutsch (Standard)
+# Etsik - Deutsch (Standard)
 # Format: schluessel=Text   {0} {1} ... werden ersetzt, \n = neue Zeile
 
 # --- App: allgemein
 back=Zurück
-caption.settings=EINSTELLUNGEN
+caption.settings=MEHR
 caption.auto=AUTOMATIK
 caption.rules=WLAN-REGELN
 
@@ -58,7 +58,7 @@ upd.none=Kein Update gefunden.
 msg.update.checking=Suche nach Updates …
 notice.focus.on=Fokusmodus an
 notice.focus.off=Fokusmodus aus
-hotkey.desc=loaleo PC Tool: Fokusmodus an/aus
+hotkey.desc=Etsik: Fokusmodus an/aus
 
 # --- Hintergrund (WLAN-Regeln)
 bg.title=WLAN-Regeln
@@ -295,7 +295,7 @@ todo.apps=App-Updates
 todo.av.off=Virenschutz einschalten
 todo.av.old=Virenschutz aktualisieren
 todo.disk=Daten sichern
-todo.disk.value=Datenträger meldet Fehler
+todo.disk.value=Fehler
 todo.startup=Autostart ausmisten
 todo.wu=Windows Update
 todo.wu.restart=Neustart

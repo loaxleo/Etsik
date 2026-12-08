@@ -1,11 +1,12 @@
-<p align="center"><img src="docs/logo.png" width="96" alt="loaleo PC Tool"></p>
+<p align="center"><img src="docs/logo.png" width="96" alt="Etsik"></p>
 
-<h1 align="center">loaleo PC Tool</h1>
+<h1 align="center">Etsik</h1>
 
 <p align="center">
-Ein kleiner, ruhiger Helfer für Windows-Laptops und -PCs.<br>
-A small, quiet helper for Windows laptops and PCs.<br><br>
-<a href="https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/loaleo_pc_tool.zip"><b>Download</b></a> · <a href="#deutsch">Deutsch</a> · <a href="#english">English</a>
+Ein kleiner, ruhiger Helfer für deine Kiste – Windows-Laptops und -PCs.<br>
+<i>Etsik ist «Kiste» rückwärts.</i><br>
+A small, quiet helper for Windows laptops and PCs. <i>Etsik is "Kiste" (German for box, slang for computer) backwards.</i><br><br>
+<a href="https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/Etsik.zip"><b>Download</b></a> · <a href="#deutsch">Deutsch</a> · <a href="#english">English</a>
 </p>
 
 ---
@@ -29,7 +30,7 @@ Alles läuft lokal. Es werden keine Daten verschickt. Einzig die Update-Prüfung
 
 ### Installieren
 
-1. **[loaleo_pc_tool.zip herunterladen](https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/loaleo_pc_tool.zip)**
+1. **[Etsik.zip herunterladen](https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/Etsik.zip)**
 2. Rechtsklick auf die ZIP → **Alle extrahieren**.
 3. **`Install.cmd`** doppelklicken. Zeigt Windows *«Der Computer wurde durch Windows geschützt»*: **Weitere Informationen → Trotzdem ausführen**.
 
@@ -40,6 +41,8 @@ Die App wird beim Installieren **auf deinem PC aus dem Quellcode gebaut** (`src/
 
 ### Updates
 
+Früher hiess Etsik «loaleo PC Tool». Ein installiertes loaleo PC Tool wird beim Update oder bei der Installation von Etsik übernommen: Einstellungen, WLAN-Regeln, Akku-Verlauf und Aufgaben ziehen mit, das alte Programm verschwindet.
+
 Ist eine neue Version da, steht oben rechts «… installieren». Ein Klick genügt; Einstellungen und Akku-Verlauf bleiben erhalten. Ein Klick auf die Versionsnummer sucht von Hand.
 
 ### Tasten
@@ -49,14 +52,14 @@ Ist eine neue Version da, steht oben rechts «… installieren». Ein Klick gen�
 | **1** | Fokusmodus an/aus |
 | **2** | PC-Check |
 | **3** | C: aufräumen |
-| **4** | Mehr (Einstellungen) |
+| **4** | Mehr |
 | **B** / **A** | Akku / Autostart |
 | **T** / **F** | Weiss ↔ Graphit / nächste Farbe |
 | **Esc** | Zurück / Schliessen |
 
 ### Deinstallieren
 
-**Windows-Einstellungen → Apps → loaleo PC Tool → Deinstallieren.** Auf Wunsch bleiben Akku-Verlauf und Einstellungen für eine spätere Installation erhalten.
+**Windows-Einstellungen → Apps → Etsik → Deinstallieren.** Auf Wunsch bleiben Akku-Verlauf und Einstellungen für eine spätere Installation erhalten.
 
 ---
 
@@ -79,7 +82,7 @@ Everything runs locally. No data is sent anywhere; only the update check asks Gi
 
 ### Install
 
-1. **[Download loaleo_pc_tool.zip](https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/loaleo_pc_tool.zip)**
+1. **[Download Etsik.zip](https://github.com/loaxleo/loaleo_pc_tool/releases/latest/download/Etsik.zip)**
 2. Right-click the ZIP → **Extract All**.
 3. Double-click **`Install.cmd`**. If Windows shows *"Windows protected your PC"*: **More info → Run anyway**.
 
@@ -90,6 +93,8 @@ The app is **built on your PC from source** during setup (`src/App.cs`, with the
 
 ### Updates
 
+Etsik used to be called "loaleo PC Tool". An installed loaleo PC Tool is taken over: settings, Wi-Fi rules, battery history and tasks move along, the old program is removed.
+
 When a new version is out, "Install …" appears at the top right. One click; settings and battery history are kept. Click the version number to check by hand.
 
 ### Keys
@@ -99,14 +104,14 @@ When a new version is out, "Install …" appears at the top right. One click; se
 | **1** | Focus mode on/off |
 | **2** | PC check |
 | **3** | Clean up C: |
-| **4** | More (settings) |
+| **4** | More |
 | **B** / **A** | Battery / startup apps |
 | **T** / **F** | White ↔ graphite / next colour |
 | **Esc** | Back / close |
 
 ### Uninstall
 
-**Windows Settings → Apps → loaleo PC Tool → Uninstall.** If you like, battery history and settings are kept for a later install.
+**Windows Settings → Apps → Etsik → Uninstall.** If you like, battery history and settings are kept for a later install.
 
 ---
 
@@ -114,14 +119,14 @@ When a new version is out, "Install …" appears at the top right. One click; se
 
 | Where | What |
 |---|---|
-| `%LOCALAPPDATA%\Programs\loaleo PC Tool` | the app (`loaleo-pc-tool.exe`) and its scripts |
-| `%LOCALAPPDATA%\loaleo PC Tool` | settings, Wi-Fi rules, battery history, error log – kept on updates |
-| `%ProgramData%\loaleo PC Tool` | only with the reminder or silent updates: admin-only folder with what those tasks run, plus logs |
-| Task Scheduler | `loaleo PC Tool - …` tasks, only for features you turn on |
+| `%LOCALAPPDATA%\Programs\Etsik` | the app (`etsik.exe`) and its scripts |
+| `%LOCALAPPDATA%\Etsik` | settings, Wi-Fi rules, battery history, error log – kept on updates |
+| `%ProgramData%\Etsik` | only with the reminder or silent updates: admin-only folder with what those tasks run, plus logs |
+| Task Scheduler | `Etsik - …` tasks, only for features you turn on |
 
 Requirements: Windows 10 or 11, .NET Framework 4.x and Windows PowerShell 5.1 (both built in), winget for app updates.
 
-Version: `public const string Version` in `src/App.cs`. A push with a new number builds `loaleo_pc_tool.zip`, tests install, app start, PC check and uninstall on Windows, and only then publishes the release.
+Version: `public const string Version` in `src/App.cs`. A push with a new number builds `Etsik.zip`, tests on Windows the move from loaleo PC Tool, install, app start, PC check and uninstall, and only then publishes the release.
 
 Texts live in `src/lang/de.txt` and `src/lang/en.txt` – another language is just one more file.
 
