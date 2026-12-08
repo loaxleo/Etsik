@@ -20,8 +20,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("loaleo PC Tool")]
 [assembly: System.Reflection.AssemblyProduct("loaleo PC Tool")]
-[assembly: System.Reflection.AssemblyVersion("6.4.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.5.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +30,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "6.4.1";
+        public const string Version = "6.5";
         public const string Repo = "loaxleo/loaleo_pc_tool";
         public const string Name = "loaleo PC Tool";
         public const string CleanupTask = "loaleo PC Tool - Cleanup";
@@ -70,16 +70,7 @@ namespace Loaleo
             Process.Start(psi);
         }
 
-        // Runs a PowerShell script in a normal console window (PC check, ...)
-        public static void RunVisible(string script, string args)
-        {
-            if (!Path.IsPathRooted(script)) script = InDir(script);
-            var psi = new ProcessStartInfo(PsExe,
-                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" " + args);
-            psi.UseShellExecute = true;
-            psi.WorkingDirectory = Path.GetDirectoryName(script);
-            Process.Start(psi);
-        }
+
     }
 
     // ==========================================================================
@@ -455,6 +446,11 @@ namespace Loaleo
         // "84 % · lädt" / "84 % · am Netz" / "84 % · noch 3 h 20 min"
         public static string ChargeText()
         {
+            try { return ChargeText0(); } catch (Exception ex) { App.Log("battery", ex); return ""; }
+        }
+
+        static string ChargeText0()
+        {
             PowerStatus ps = SystemInformation.PowerStatus;
             int pct = (int)Math.Round(ps.BatteryLifePercent * 100);
             if (ps.PowerLineStatus == PowerLineStatus.Online)
@@ -802,8 +798,6 @@ namespace Loaleo
             cleanup = false;
             if (RestartPending()) return L.T("hint.restart.updates");
             if (freeGb > 0 && (freeGb < 10 || used > 0.9f)) { cleanup = true; return L.F("hint.drive", freeGb.ToString("0.0")); }
-            int days = DaysSinceStart();
-            if (days >= 7) return L.F("hint.uptime", days);
             return null;
         }
     }
@@ -889,7 +883,9 @@ namespace Loaleo
                 wc.Encoding = Encoding.UTF8;
                 string json = wc.DownloadString("https://api.github.com/repos/" + App.Repo + "/releases/latest");
                 Match tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-                Match zip = Regex.Match(json, "\"zipball_url\"\\s*:\\s*\"([^\"]+)\"");
+                // the release ZIP with the fixed name; older releases only have GitHub's source ZIP
+                Match zip = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+/loaleo_pc_tool\\.zip)\"");
+                if (!zip.Success) zip = Regex.Match(json, "\"zipball_url\"\\s*:\\s*\"([^\"]+)\"");
                 if (zip.Success) zipUrl = zip.Groups[1].Value;
                 return tag.Success ? tag.Groups[1].Value.TrimStart('v', 'V') : null;
             }
@@ -941,7 +937,7 @@ namespace Loaleo
             ZipFile.ExtractToDirectory(zipFile, folder);
             string[] found = Directory.GetFiles(folder, "Setup.ps1", SearchOption.AllDirectories);
             if (found.Length == 0) throw new Exception("Setup.ps1 not found");
-            App.RunVisible(found[0], "-Update -CleanupFolder \"" + temp + "\"");
+            App.RunHidden(found[0], "-Update -CleanupFolder \"" + temp + "\"");
         }
     }
 
@@ -1327,30 +1323,6 @@ namespace Loaleo
         }
     }
 
-    // Storage bar
-    class Bar : Control
-    {
-        public float Used;
-        public Bar()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Drag.Attach(this);
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Palette p = Theme.P;
-            e.Graphics.Clear(p.Bg);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            float rad = Height / 2f;
-            using (var path = Theme.Round(new RectangleF(0, 0, Width - 1, Height - 1), rad))
-            using (var b = new SolidBrush(p.ShadowDark)) e.Graphics.FillPath(b, path);
-            float w = Math.Max(Height, (Width - 1) * Math.Max(0f, Math.Min(1f, Used)));
-            using (var path = Theme.Round(new RectangleF(0, 0, w, Height - 1), rad))
-            using (var b = new SolidBrush(p.Muted)) e.Graphics.FillPath(b, path);
-        }
-    }
-
     // ==========================================================================
     // A running PC check / cleanup / app update. The script writes one line per event
     // into a small file (see Lang.ps1); the app reads it and answers in a second file.
@@ -1482,7 +1454,7 @@ namespace Loaleo
     {
         public float Fraction;
         public int Spin = -1;          // >= 0: searching, a short run of ticks goes round
-        public bool Done, Idle;
+        public bool Done;
         public string Center = "";
 
         public Ring()
@@ -1522,7 +1494,7 @@ namespace Loaleo
             else if (!string.IsNullOrEmpty(Center))
                 TextRenderer.DrawText(g, Center, Theme.Title, new Rectangle(0, 0, Width, Height), p.Text, Theme.Center);
             else
-                using (var b = new SolidBrush(Idle ? p.LedOff : Theme.Led)) g.FillEllipse(b, cx - Theme.S(7), cy - Theme.S(7), Theme.S(14), Theme.S(14));
+                using (var b = new SolidBrush(Theme.Led)) g.FillEllipse(b, cx - Theme.S(7), cy - Theme.S(7), Theme.S(14), Theme.S(14));
         }
     }
 
@@ -1719,14 +1691,15 @@ namespace Loaleo
                 using (var pen = new Pen(on ? Theme.Led : p.Muted, Theme.S(on ? 3 : 2)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
                     double a = i * Math.PI / 12;
-                    float len = i % 6 == 0 ? Theme.S(14) : Theme.S(7);
+                    float len = (i % 6 == 0 ? Theme.S(14) : Theme.S(7)) * outer / Theme.S(131);
                     g.DrawLine(pen, cx + (float)Math.Sin(a) * outer, cy - (float)Math.Cos(a) * outer,
                                     cx + (float)Math.Sin(a) * (outer - len), cy - (float)Math.Cos(a) * (outer - len));
                 }
             }
 
-            float r = outer - Theme.S(35);
-            float off = Theme.S(10), blur = Theme.S(22);
+            float k = outer / Theme.S(131);
+            float r = outer * 0.735f;
+            float off = Theme.S(10) * k, blur = Theme.S(22) * k;
             bool pressed = (On || down) && Available;
             if (!pressed)
             {
@@ -2088,7 +2061,7 @@ namespace Loaleo
         Dial dial;
         Caption focusLabel;
         Mini modeButton, colorButton, closeButton;
-        readonly Stat statDrive = new Stat(), statBattery = new Stat(), statStartup = new Stat();
+        readonly Stat statBattery = new Stat();
         readonly ToolTip tips = new ToolTip() { Active = false };   // no hover texts
         bool batteryShown;
         readonly Caption backLink = new Caption(true), versionLink = new Caption(true);
@@ -2110,8 +2083,9 @@ namespace Loaleo
             try { Icon = new Icon(App.InDir("loaleo.ico"), Theme.S(24), Theme.S(24)); }
             catch { try { Icon = Icon.ExtractAssociatedIcon(App.Exe); } catch { } }
 
-            ClientSize = new Size(Theme.S(400), Theme.S(560));
-            Padding = new Padding(Theme.S(22), Theme.S(22), Theme.S(22), Theme.S(18));
+            // same size and margins as Xifez
+            ClientSize = new Size(Theme.S(300), Theme.S(380));
+            Padding = new Padding(Theme.S(20), Theme.S(16), Theme.S(20), Theme.S(16));
             PlaceWindow();
             Drag.Attach(this);
 
@@ -2126,14 +2100,10 @@ namespace Loaleo
             colorButton.Click += delegate { Theme.NextColor(); ApplyTheme(); Rebuild(); };
             closeButton = new Mini("close", L.T("tip.close"), tips);
             closeButton.Click += delegate { Close(); };
-            statDrive.Clickable = false;
             statBattery.Click += delegate { ShowBattery(); };
-            statStartup.Click += delegate { ShowStartup(); };
             header.Controls.Add(modeButton);
             header.Controls.Add(colorButton);
-            header.Controls.Add(statDrive);
             header.Controls.Add(statBattery);
-            header.Controls.Add(statStartup);
             header.Controls.Add(closeButton);
             backLink.TextFont = Theme.SmallBold;
             backLink.Left0 = true;
@@ -2141,7 +2111,7 @@ namespace Loaleo
             versionLink.TextFont = Theme.Small;
             versionLink.Muted = true;
             versionLink.Text = "v" + App.Version;
-            versionLink.Click += delegate { CheckForUpdateNow(); };
+            versionLink.Click += delegate { if (updateVersion != null && versionNote == null) InstallUpdate(); else CheckForUpdateNow(); };
             tips.SetToolTip(versionLink, L.T("tip.update"));
             header.Controls.Add(backLink);
             header.Controls.Add(versionLink);
@@ -2243,42 +2213,61 @@ namespace Loaleo
         void UpdateHeaderMode()
         {
             bool main = view == "main";
-            modeButton.Visible = colorButton.Visible = statDrive.Visible = statStartup.Visible = main;
+            modeButton.Visible = colorButton.Visible = main;
+            // like Xifez: only the version up there, plus the battery (a click opens its history)
             statBattery.Visible = main && batteryShown;
             backLink.Visible = !main;
             backLink.Text = "\u2039  " + (pageTitle ?? "");
-            versionLink.Visible = view == "settings";
+            versionLink.Visible = main || view == "settings";
+            UpdateVersionLink();
             LayoutHeader();
             header.Invalidate();
         }
+
+        // top right: "v6.5" muted; a newer version: "6.6 installieren" in the accent; answers appear in place
+        string versionNote;
+        readonly System.Windows.Forms.Timer versionTimer = new System.Windows.Forms.Timer();
+        void UpdateVersionLink()
+        {
+            bool news = updateVersion != null && versionNote == null;
+            versionLink.Text = versionNote ?? (news ? L.F("update.head", updateVersion) : "v" + App.Version);
+            versionLink.Accent = news;
+            versionLink.TextFont = news ? Theme.SmallBold : Theme.Small;
+            LayoutHeader();
+            versionLink.Invalidate();
+        }
+        void VersionNote(string text, int seconds)
+        {
+            versionNote = text;
+            versionTimer.Stop();
+            if (seconds > 0)
+            {
+                versionTimer.Interval = seconds * 1000;
+                versionTimer.Tick -= VersionNoteDone; versionTimer.Tick += VersionNoteDone;
+                versionTimer.Start();
+            }
+            UpdateVersionLink();
+        }
+        void VersionNoteDone(object s, EventArgs e) { versionTimer.Stop(); versionNote = null; UpdateVersionLink(); }
 
         void LayoutHeader()
         {
             int h = header.Height, b = Theme.S(26);
             int bw = TextRenderer.MeasureText(backLink.Text ?? "", Theme.SmallBold).Width + Theme.S(10);
             backLink.SetBounds(-Theme.S(2), 0, bw, h);
-            int vw = TextRenderer.MeasureText(versionLink.Text, Theme.Small).Width + Theme.S(8);
+            int vw = TextRenderer.MeasureText(versionLink.Text, versionLink.TextFont).Width + Theme.S(8);
             versionLink.SetBounds(header.Width - b - vw, 0, vw, h);
             int x = TextRenderer.MeasureText("loaleo", Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(4);
             modeButton.SetBounds(x, (h - b) / 2, b, b);
             colorButton.SetBounds(x + b, (h - b) / 2, b, b);
-            int right = header.Width;
-            closeButton.SetBounds(right - b + Theme.S(6), (h - b) / 2, b, b);
-            right -= b - Theme.S(2);
-            foreach (Stat st in new[] { statStartup, statBattery, statDrive })
-            {
-                if (st == statBattery && !batteryShown) continue;
-                int w = st.Needed();
-                st.SetBounds(right - w, 0, w, h);
-                right -= w + Theme.S(12);
-            }
+            closeButton.SetBounds(header.Width - b + Theme.S(6), (h - b) / 2, b, b);
+            int bwid = statBattery.Needed();
+            statBattery.SetBounds(header.Width - b - vw - Theme.S(8) - bwid, 0, bwid, h);
         }
 
-        // the numbers in the header: free space, battery, startup
-        void UpdateStats(double freeGb)
+        // the battery in the header (laptops only)
+        void UpdateStats()
         {
-            statDrive.Number = freeGb > 0 ? Math.Round(freeGb).ToString() : "?";
-            statDrive.Unit = "GB";
             batteryShown = false;
             try
             {
@@ -2291,14 +2280,6 @@ namespace Loaleo
             }
             catch (Exception ex) { App.Log("battery-stat", ex); }
             statBattery.Visible = batteryShown && view == "main";
-            var all = Startup.List(false);
-            int on = 0;
-            foreach (StartupItem it in all) if (it.Enabled) on++;
-            statStartup.Number = on.ToString();
-            statStartup.Unit = "/" + all.Count;
-            tips.SetToolTip(statDrive, L.T("tip.drive"));
-            tips.SetToolTip(statBattery, L.T("tip.battery"));
-            tips.SetToolTip(statStartup, L.T("tip.startup"));
             LayoutHeader();
             foreach (Control c in header.Controls) c.Invalidate();
         }
@@ -2398,14 +2379,12 @@ namespace Loaleo
             backAction = null;
             switch (view)
             {
-                case "cleanup": BuildCleanup(); break;
                 case "settings": BuildSettings(); break;
                 case "auto": BuildAutomation(); break;
                 case "rules": BuildRules(); break;
                 case "winget": BuildWinget(); break;
                 case "battery": BuildBattery(); break;
                 case "startup": BuildStartup(); break;
-                case "update": BuildUpdate(); break;
                 case "job": BuildJob(); break;
                 default: BuildMain(); break;
             }
@@ -2426,29 +2405,17 @@ namespace Loaleo
                 used = 1f - (float)d.AvailableFreeSpace / d.TotalSize;
             }
             catch { }
-            UpdateStats(freeGb);
+            UpdateStats();
 
             int w = body.ClientSize.Width;
-            if (updateVersion != null && !MainJobActive)
-            {
-                // a new version: one small line above the knob, a click installs it
-                var up = new Caption(true);
-                up.Accent = true;
-                up.TextFont = Theme.SmallBold;
-                up.Text = L.F("update.line", updateVersion);
-                up.Click += delegate { up.Enabled = false; up.Text = L.T("msg.update.loading"); InstallUpdate(); };
-                int uw = TextRenderer.MeasureText(up.Text, Theme.SmallBold).Width + Theme.S(16);
-                up.SetBounds((w - uw) / 2, 0, uw, Theme.S(20));
-                body.Controls.Add(up);
-            }
-            y = Theme.S(26);
+            y = Theme.S(10);
             dial = new Dial();
             dial.Click += delegate { ToggleFocus(); };
-            Add(dial, Theme.S(270), Theme.S(14));
+            Add(dial, Theme.S(214), -Theme.S(2));
 
             focusLabel = new Caption(false);
             focusLabel.TextFont = Theme.Title;
-            Add(focusLabel, Theme.S(26), Theme.S(2));
+            Add(focusLabel, Theme.S(26), -Theme.S(4));
 
             // quiet hint: restart / C: almost full / days without restart
             bool toCleanup;
@@ -2458,7 +2425,7 @@ namespace Loaleo
             sub.TextFont = Theme.Small;
             sub.Text = hint ?? (Hotkey.Installed ? L.T("focus.key") : "");
 
-            Add(sub, Theme.S(20), 0);
+            Add(sub, Theme.S(26), 0);
 
             lastMute = Sound.Muted;
             UpdateFocusRow();
@@ -2485,12 +2452,12 @@ namespace Loaleo
             string[] names = { L.T("link.check"), L.T("link.cleanup"), L.T("link.more") };
             EventHandler[] acts = {
                 delegate { StartCheck(); },
-                delegate { StartCleanup(true); },
+                delegate { StartCleanup(); },
                 delegate { ShowMessage(null); ShowView("settings"); } };
-            int gap = Theme.S(28), total = -gap;
+            // three equal columns across the window, like Xifez
+            int col = (ClientSize.Width - Theme.S(30)) / 3, h = Theme.S(30), top = body.ClientSize.Height - h;
             var widths = new int[3];
-            for (int n = 0; n < 3; n++) { widths[n] = TextRenderer.MeasureText(names[n], Theme.Bold).Width + Theme.S(8); total += widths[n] + gap; }
-            int x = (w - total) / 2, h = Theme.S(28), top = body.ClientSize.Height - h;
+            for (int n = 0; n < 3; n++) widths[n] = TextRenderer.MeasureText(names[n], Theme.Bold).Width + Theme.S(8);
             for (int n = 0; n < 3; n++)
             {
                 var l = new Caption(true);
@@ -2498,10 +2465,10 @@ namespace Loaleo
                 l.TextFont = Theme.Bold;
                 l.Text = names[n];
                 l.Click += acts[n];
-                l.SetBounds(x, top, widths[n], h);
+                int mid = Theme.S(15) + col / 2 + n * col - Padding.Left;
+                l.SetBounds(mid - widths[n] / 2, top, widths[n], h);
                 l.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
                 body.Controls.Add(l);
-                x += widths[n] + gap;
             }
         }
 
@@ -2514,19 +2481,6 @@ namespace Loaleo
             dial.Invalidate();
             if (MainJobActive) return;   // the label shows the job
             focusLabel.Text = m == null ? L.T("focus.nodevice") : m == true ? L.T("main.on") : L.T("main.off");
-        }
-
-        void BuildCleanup()
-        {
-            AddCaption(L.T("caption.cleanup"));
-            y += Theme.S(40);
-            var ring = new Ring();
-            ring.Idle = true;
-            Add(ring, Theme.S(180), Theme.S(18));
-            AddHint(L.F("cleanup.last", LastCleanupText()), Theme.S(22));
-            AddPills(new[] { L.T("cleanup.go.auto") }, new EventHandler[] { delegate { StartCleanup(true); } }, 0);
-            AddPills(new[] { L.T("cleanup.go.steps") }, new EventHandler[] { delegate { StartCleanup(false); } }, -1);
-            AddRow(L.T("back"), null, null, delegate { ShowView("main"); });
         }
 
         void BuildSettings()
@@ -2559,15 +2513,6 @@ namespace Loaleo
         List<StartupItem> startupItems = new List<StartupItem>();
         int startupPage;
         const int StartupPerPage = 4;
-
-        static string StartupSummary()
-        {
-            var all = Startup.List(false);
-            if (all.Count == 0) return L.T("startup.none.short");
-            int on = 0;
-            foreach (StartupItem it in all) if (it.Enabled) on++;
-            return L.F("startup.summary", on, all.Count);
-        }
 
         void ShowStartup()
         {
@@ -2703,7 +2648,7 @@ namespace Loaleo
             AddLine(L.T("bat.health"), health, Theme.S(8));
             AddLine(L.T("bat.cycles"), Battery.Cycles > 0 ? Battery.Cycles.ToString() : L.T(batteryLoading ? "bat.reading" : "bat.unknown"), Theme.S(18));
 
-            AddCaption(L.T("caption.bathistory"));
+            AddNote(L.T("caption.bathistory"), Theme.S(6));   // only head titles are in capitals
             var chart = new HistoryChart();
             FillChart(chart);
             if (chart.Values.Count >= 2)
@@ -2928,22 +2873,6 @@ namespace Loaleo
             catch (Exception ex) { App.Log("sync", ex); }
         }
 
-        string LastCleanupText()
-        {
-            try
-            {
-                string s = File.ReadAllText(Path.Combine(App.SecureDir, "last-cleanup.txt")).Trim();
-                DateTime d = DateTime.Parse(s, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime();
-                int days = (int)Math.Floor((DateTime.Now - d).TotalDays);
-                string date = d.ToString(L.Code == "en" ? "MMM d" : "d. MMM",
-                    System.Globalization.CultureInfo.GetCultureInfo(L.Code == "en" ? "en-US" : "de-DE"));
-                if (days <= 0) return L.F("time.today", date);
-                if (days == 1) return L.F("time.yesterday", date);
-                return L.F("time.days", days, date);
-            }
-            catch { return L.T("time.never"); }
-        }
-
         // --- updates -----------------------------------------------------------------------------
         DateTime lastUpdateCheck = DateTime.MinValue;
         void CheckForUpdateInBackground()
@@ -2969,7 +2898,7 @@ namespace Loaleo
             t.Start();
         }
 
-        string updateVersion, updateDismissed;
+        string updateVersion;
 
         // ---------------------------------------------------------------- jobs
         Job job;
@@ -3020,7 +2949,6 @@ namespace Loaleo
         }
 
         // the page is rebuilt only when its layout changes (question, done); otherwise just the texts
-        string JobShape() { return (job.Finished ? "end" : job.AskId != null ? "ask" + job.AskId : "run") + (job.Cancelling ? "c" : "") + (job.Seen ? "s" : ""); }
 
         string JobStepText()
         {
@@ -3057,11 +2985,11 @@ namespace Loaleo
             catch (Exception ex) { App.Log("check", ex); ShowMessage(L.T("msg.failed")); }
         }
 
-        void StartCleanup(bool auto)
+        void StartCleanup()
         {
             if (job != null && !job.Finished) return;
             var j = new Job("cleanup", Path.Combine(App.SecureDir, "progress\\cleanup.txt"), App.InState("answers-cleanup.txt"));
-            StartElevated(j, "--run Clean-CDrive.ps1 -Progress" + (auto ? " -Auto" : "") + " -Answers \"" + j.AnswerPath + "\"", null);
+            StartElevated(j, "--run Clean-CDrive.ps1 -Progress -Auto -Answers \"" + j.AnswerPath + "\"", null);
         }
 
         void StartUpdates()
@@ -3289,7 +3217,7 @@ namespace Loaleo
                 runQueue.RemoveAt(0);
                 switch (id)
                 {
-                    case "cleanup": StartCleanup(true); return;
+                    case "cleanup": StartCleanup(); return;
                     case "apps": if (Winget.Installed()) { StartUpdates(); return; } break;
                     case "av": OpenUri("windowsdefender:"); break;
                     case "disk": OpenUri("ms-settings:backup"); break;
@@ -3394,37 +3322,12 @@ namespace Loaleo
             if (v == null) return;
             bool fresh = v != updateVersion;
             updateVersion = v;
-            if (view == "main" && fresh) Rebuild();   // the small line above the knob
-        }
-
-        void BuildUpdate()
-        {
-            AddCaption(L.T("caption.update"));
-            y += Theme.S(30);
-            var head = new Caption(false);
-            head.TextFont = Theme.Title;
-            head.Text = L.F("update.title", updateVersion);
-            Add(head, Theme.S(30), Theme.S(4));
-            var note = new Caption(false);
-            note.TextFont = Theme.Small;
-            note.Muted = true;
-            note.Text = L.F("update.note", App.Version);
-            Add(note, Theme.S(20), Theme.S(28));
-            AddPills(new[] { L.T("update.install"), L.T("update.later") },
-                     new EventHandler[] { delegate { InstallUpdate(); }, delegate { LaterUpdate(); } }, 0);
-            AddRow(L.T("back"), null, null, delegate { LaterUpdate(); });
-        }
-
-        void LaterUpdate()
-        {
-            updateDismissed = updateVersion;
-            ShowMessage(null);
-            ShowView("main");
+            if (fresh) UpdateVersionLink();   // top right, in the accent
         }
 
         void CheckForUpdateNow()
         {
-            ShowMessage(L.T("msg.update.checking"));
+            VersionNote(L.T("msg.update.checking"), 0);
             var t = new Thread(delegate()
             {
                 string v = null;
@@ -3434,8 +3337,9 @@ namespace Loaleo
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        if (v != null) { ShowMessage(null); updateVersion = v; ShowView("main"); }
-                        else ShowMessage(L.T(failed ? "msg.update.offline" : "msg.update.latest"));
+                        versionNote = null;
+                        if (v != null) { updateVersion = v; UpdateVersionLink(); }
+                        else VersionNote(L.T(failed ? "msg.update.offline.short" : "msg.update.latest.short"), 4);
                     });
                 }
                 catch { }
@@ -3446,7 +3350,7 @@ namespace Loaleo
 
         void InstallUpdate()
         {
-            ShowMessage(L.T("msg.update.loading"));
+            VersionNote(L.T("msg.update.loading"), 0);
             var t = new Thread(delegate()
             {
                 try
@@ -3457,7 +3361,7 @@ namespace Loaleo
                 catch (Exception ex)
                 {
                     App.Log("update", ex);
-                    try { BeginInvoke((MethodInvoker)delegate { ShowMessage(L.T("msg.update.failed")); }); } catch { }
+                    try { BeginInvoke((MethodInvoker)delegate { VersionNote(L.T("msg.update.offline.short"), 6); }); } catch { }
                 }
             });
             t.IsBackground = true;
@@ -3483,19 +3387,13 @@ namespace Loaleo
                 case "main":
                     if (key == "1") ToggleFocus();
                     else if (key == "2") StartCheck();
-                    else if (key == "3") StartCleanup(true);
+                    else if (key == "3") StartCleanup();
                     else if (key == "4") { ShowMessage(null); ShowView("settings"); }
                     else if (key == "t") ToggleTheme();
                     else if (key == "f") { Theme.NextColor(); ApplyTheme(); Rebuild(); }
                     else if (key == "b" && Battery.Present) ShowBattery();
                     else if (key == "a") ShowStartup();
                     else if (key == "0" || key == "esc") Close();
-                    else handled = false;
-                    break;
-                case "cleanup":
-                    if (key == "a") StartCleanup(true);
-                    else if (key == "s") StartCleanup(false);
-                    else if (key == "0" || key == "esc") ShowView("main");
                     else handled = false;
                     break;
                 case "settings":
@@ -3515,11 +3413,6 @@ namespace Loaleo
                     break;
                 case "job":
                     if (key == "0" || key == "esc") { if (job != null && job.Finished) FinishJob(); else ShowView("main"); }
-                    else handled = false;
-                    break;
-                case "update":
-                    if (key == "j" || key == "y") InstallUpdate();
-                    else if (key == "0" || key == "esc") LaterUpdate();
                     else handled = false;
                     break;
                 case "battery":

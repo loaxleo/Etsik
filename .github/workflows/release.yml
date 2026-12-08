@@ -1,20 +1,101 @@
-# Creates the GitHub release (tag vX.Y.Z) automatically when the version in src/App.cs changes.
+# Builds loaleo_pc_tool.zip, tests it on Windows and - only if everything passes - creates
+# the GitHub release vX.Y.Z when the version in src/App.cs is new.
 name: Release
 
 on:
   push:
-    branches: [main]
-    paths: ['src/App.cs', '.github/workflows/release.yml']
+    branches: [main, test]
+    paths: ['src/**', 'Install.cmd', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the ZIP (fixed name, one folder inside)
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'stage\loaleo_pc_tool'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item Install.cmd, README.md, LICENSE -Destination $stage
+          Copy-Item src -Destination $stage -Recurse
+          Compress-Archive -Path $stage -DestinationPath loaleo_pc_tool.zip -Force
+
+      - name: Install like a user (ZIP in Downloads, extracted there)
+        shell: powershell
+        env:
+          LOALEO_CI: '1'
+          LOALEO_NO_START: '1'
+        run: |
+          $dl = Join-Path $env:USERPROFILE 'Downloads'
+          New-Item -ItemType Directory -Path $dl -Force | Out-Null
+          Copy-Item loaleo_pc_tool.zip (Join-Path $dl 'loaleo_pc_tool (1).zip')
+          'not ours' | Set-Content (Join-Path $dl 'fremd.txt')
+          Expand-Archive (Join-Path $dl 'loaleo_pc_tool (1).zip') -DestinationPath (Join-Path $dl 'loaleo_pc_tool (1)')
+          $setup = Get-ChildItem (Join-Path $dl 'loaleo_pc_tool (1)') -Recurse -Filter Setup.ps1 | Select-Object -First 1
+          $p = Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($setup.FullName)`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup exit code $($p.ExitCode)" }
+
+      - name: Check the installation
+        shell: powershell
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\loaleo PC Tool'
+          $exe = Join-Path $app 'loaleo-pc-tool.exe'
+          if (-not (Test-Path $exe)) { throw 'app not built' }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'loaleo PC Tool.lnk'
+          if (-not (Test-Path $lnk)) { throw 'no start menu shortcut' }
+          if ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -ne $exe) { throw 'shortcut points elsewhere' }
+          if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoPCTool')) { throw 'not listed under Apps' }
+          # the download is cleaned up, everything else stays
+          $dl = Join-Path $env:USERPROFILE 'Downloads'
+          for ($i = 0; $i -lt 30 -and ((Test-Path (Join-Path $dl 'loaleo_pc_tool (1)')) -or (Test-Path (Join-Path $dl 'loaleo_pc_tool (1).zip'))); $i++) { Start-Sleep 1 }
+          if (Test-Path (Join-Path $dl 'loaleo_pc_tool (1)')) { throw 'extracted folder still there' }
+          if (Test-Path (Join-Path $dl 'loaleo_pc_tool (1).zip')) { throw 'ZIP still there' }
+          if (-not (Test-Path (Join-Path $dl 'fremd.txt'))) { throw 'deleted a file that is not ours' }
+          # the app starts and stays open
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 6
+          if ($p.HasExited) { Get-Content (Join-Path $env:LOCALAPPDATA 'loaleo PC Tool\error.log') -ErrorAction SilentlyContinue; throw "app exited ($($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+          # the PC check runs without a window and finishes
+          $prog = Join-Path $env:RUNNER_TEMP 'check.txt'
+          $c = Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$app\Check.ps1`" -Progress `"$prog`"" -Wait -PassThru
+          Get-Content $prog
+          if (-not (Select-String -Path $prog -Pattern '^DONE' -Quiet)) { throw 'PC check did not finish' }
+
+      - name: Uninstall
+        shell: powershell
+        env:
+          LOALEO_CI: '1'
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\loaleo PC Tool'
+          Copy-Item (Join-Path $app 'Setup.ps1'), (Join-Path $app 'Lang.ps1') $env:RUNNER_TEMP
+          New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'lang') -Force | Out-Null
+          Copy-Item (Join-Path $app 'lang\*') (Join-Path $env:RUNNER_TEMP 'lang')
+          $p = Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\Setup.ps1`" -Uninstall" -Wait -PassThru
+          if (Test-Path $app) { throw 'program folder still there' }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoPCTool') { throw 'still listed under Apps' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zip
+          path: loaleo_pc_tool.zip
+
   release:
+    needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: zip
 
       - name: Read version
         id: v
@@ -33,4 +114,4 @@ jobs:
             exit 0
           fi
           git log -1 --format=%B | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > notes.txt
-          gh release create "v$V" --title "v$V" --notes-file notes.txt --target "$GITHUB_SHA"
+          gh release create "v$V" loaleo_pc_tool.zip --title "v$V" --notes-file notes.txt --target "$GITHUB_SHA"

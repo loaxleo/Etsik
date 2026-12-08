@@ -1,8 +1,9 @@
 ﻿<#
-    loaleo PC Tool - install, update & uninstall
-    Install:   double-click "Install.cmd"
-    Update:    started by the app (-Update): no questions, keeps your settings
+    loaleo PC Tool - install, update & uninstall. Runs without a window and asks nothing:
+    Install:   double-click "Install.cmd" - the app opens at the end, that is the confirmation
+    Update:    started by the app (-Update), keeps your settings
     Uninstall: Windows Settings > Apps > loaleo PC Tool > Uninstall
+    Anything that needs admin rights (reminder, silent app updates) is turned on in the app.
 #>
 param(
     [switch]$Uninstall,
@@ -14,7 +15,7 @@ $SourceDir = $PSScriptRoot
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'loaleo PC Tool'
-$AppVersion  = '6.4.1'
+$AppVersion  = '6.5'
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName
@@ -30,59 +31,25 @@ $PsExe       = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $AppFiles    = 'App.cs', 'Background.ps1', 'Check.ps1', 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Admin.ps1',
                'Setup.ps1', 'Lang.ps1', 'loaleo.ico', 'lang\de.txt', 'lang\en.txt'
 
-$Host.UI.RawUI.WindowTitle = "$AppName - Setup"
+try { $Host.UI.RawUI.WindowTitle = "$AppName - Setup" } catch { }
 
-function Write-Header([string]$Title) {
-    Clear-Host
-    Write-Host ''
-    Write-Host "  $Title" -ForegroundColor White
-    Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGray
-    Write-Host ''
+# first install: the language of Windows (German or English); later the one chosen in the app
+if (-not (Get-LoaleoSetting 'lang' '')) {
+    Import-LangTexts $(if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { 'de' } else { 'en' })
 }
+
+function Show-Box([string]$Text, [string]$Buttons = 'OK', [string]$Icon = 'Information') {
+    if ($env:LOALEO_CI) { Write-Host "[box] $Text"; return 'No' }   # automatic test on GitHub: nobody to click
+    # the setup has no window - messages come as a normal Windows box in front of everything
+    Add-Type -AssemblyName System.Windows.Forms
+    $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+    try { return [System.Windows.Forms.MessageBox]::Show($owner, $Text, $AppName, $Buttons, $Icon) }
+    finally { $owner.Dispose() }
+}
+
 function Write-Step([string]$Text) { Write-Host "  +  $Text" -ForegroundColor Gray }
 function Write-Skip([string]$Text) { Write-Host "  -  $Text" -ForegroundColor DarkGray }
 function Write-Fail([string]$Text) { Write-Host "  x  $Text" -ForegroundColor Red }
-
-function Read-Key([string]$Question, [string[]]$Allowed) {
-    Write-Host "  $Question " -ForegroundColor White -NoNewline
-    while ($true) {
-        $k = ([string][Console]::ReadKey($true).KeyChar).ToUpper()
-        if ($Allowed -contains $k) { Write-Host $k; return $k }
-    }
-}
-
-function Read-YesNo([string]$Question) {
-    $y = T 'key.yes'; $n = T 'key.no'
-    $k = Read-Key "$Question [$y/$n]" @('Y', 'J', 'N')
-    return ($k -ne 'N')
-}
-
-function Wait-AnyKey { Write-Host ''; Write-Host "  $(T 'setup.anykey')" -ForegroundColor DarkGray; [void][Console]::ReadKey($true) }
-
-function Test-Winget {
-    if (Get-Command winget.exe -ErrorAction SilentlyContinue) { return $true }
-    return (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'))
-}
-
-# Silent app updates need winget (Microsoft App Installer). Ask before installing it.
-function Confirm-Winget {
-    if (Test-Winget) { return $true }
-    Write-Host ''
-    Write-Host "  $(T 'winget.title')" -ForegroundColor White
-    Write-Host "  $(T 'winget.why')" -ForegroundColor Gray
-    if (-not (Read-YesNo (T 'setup.ask.winget'))) { Write-Host "  $(T 'setup.winget.no')" -ForegroundColor DarkGray; return $false }
-    # often already on the PC but not registered for this user -> no download needed
-    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop } catch { }
-    if (-not (Test-Winget)) {
-        Write-Host "  $(T 'setup.winget.store')" -ForegroundColor Gray
-        try { Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1' } catch { Start-Process 'https://apps.microsoft.com/detail/9NBLGGH4NNS1' }
-        Write-Host "  $(T 'setup.winget.wait')" -ForegroundColor DarkGray
-        [void][Console]::ReadKey($true)
-    }
-    if (Test-Winget) { Write-Host "  $(T 'setup.winget.ok')" -ForegroundColor Gray; return $true }
-    Write-Host "  $(T 'setup.winget.no')" -ForegroundColor DarkGray
-    return $false
-}
 
 function Test-TaskExists([string]$Name) { return [bool](Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
 
@@ -148,11 +115,21 @@ function Remove-Later([string]$Folder, [string]$File) {
     $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
     $script = @"
 foreach (`$i in @($($ids -join ','))) { try { Wait-Process -Id `$i -Timeout 3600 -ErrorAction Stop } catch { } }
-`$paths = @($(& $q $Folder), $(& $q $File)) | Where-Object { `$_ }
-for (`$n = 0; `$n -lt 15; `$n++) {
-    Start-Sleep -Seconds 2
-    foreach (`$p in `$paths) { Remove-Item -LiteralPath `$p -Recurse -Force -ErrorAction SilentlyContinue }
-    if (-not (`$paths | Where-Object { Test-Path -LiteralPath `$_ })) { break }
+`$folder = $(& $q $Folder); `$zip = $(& $q $File)
+# only what came with the download; a folder only when it is empty afterwards
+`$own = 'Install.cmd', 'README.md', 'LICENSE', '.gitattributes', '.gitignore', 'src', 'docs', '.github'
+for (`$n = 0; `$n -lt 10; `$n++) {
+    Start-Sleep -Seconds 1
+    if (`$zip) { Remove-Item -LiteralPath `$zip -Force -ErrorAction SilentlyContinue }
+    if (`$folder -like (Join-Path `$env:TEMP 'loaleo-update-*')) { Remove-Item -LiteralPath `$folder -Recurse -Force -ErrorAction SilentlyContinue }   # our own update download
+    elseif (`$folder -and (Test-Path -LiteralPath `$folder)) {
+        `$inner = @(Get-ChildItem -LiteralPath `$folder -Directory -Force -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path `$_.FullName 'Install.cmd') })
+        foreach (`$d in @(`$inner | ForEach-Object { `$_.FullName }) + `$folder) {
+            foreach (`$o in `$own) { Remove-Item -LiteralPath (Join-Path `$d `$o) -Recurse -Force -ErrorAction SilentlyContinue }
+            if (-not (Get-ChildItem -LiteralPath `$d -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath `$d -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    if (-not ((`$zip -and (Test-Path -LiteralPath `$zip)) -or (`$folder -and (Test-Path -LiteralPath `$folder)))) { break }
 }
 "@
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
@@ -176,6 +153,7 @@ function Get-DownloadToDelete {
     # The extracted folder (with Install.cmd) and the ZIP it came from.
     $root = Split-Path $SourceDir -Parent
     if (-not (Test-Path -LiteralPath (Join-Path $root 'Install.cmd'))) { return $null }
+    if (Test-Path -LiteralPath (Join-Path $root '.git')) { return $null }   # a clone of the source: never delete
     # Never touch the install folder, a drive root or a user folder
     $blocked = @($InstallDir, $env:USERPROFILE, [Environment]::GetFolderPath('Desktop'),
                  [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads')) |
@@ -197,7 +175,7 @@ function Get-DownloadToDelete {
     $zip = ''
     foreach ($d in $dirs) {
         $exact = Join-Path $d "$leaf.zip"
-        if (Test-Path -LiteralPath $exact) { $zip = $exact; break }
+        if ((Test-Path -LiteralPath $exact) -and (Test-LoaleoZip $exact)) { $zip = $exact; break }
     }
     if (-not $zip) {
         $all = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Filter '*.zip' -File -ErrorAction SilentlyContinue }) |
@@ -213,9 +191,7 @@ function Get-DownloadToDelete {
 # UNINSTALL
 # ==============================================================================
 if ($Uninstall) {
-    Write-Header (T 'setup.uninstall.title')
-    if (-not (Read-YesNo (T 'setup.uninstall.ask'))) { exit }
-    Write-Host ''
+    # Windows already asked "uninstall?" - no second question
     Set-Location $env:TEMP   # so the program folder can be deleted
     Stop-RunningApp
 
@@ -224,9 +200,7 @@ if ($Uninstall) {
     Write-Step (T 'setup.removed.user')
 
     if ((Test-TaskExists $CleanupTask) -or (Test-TaskExists $UpdateTask) -or (Test-Path -LiteralPath $SecureDir)) {
-        Write-Host "  $(T 'setup.adminprompt')" -ForegroundColor DarkGray
-        if (Invoke-Admin 'remove-all') { Write-Step (T 'setup.removed.admin') }
-        else { Write-Fail (T 'setup.removed.adminfail' $SecureDir) }
+        if (-not (Invoke-Admin 'remove-all')) { [void](Show-Box (T 'setup.removed.adminfail' $SecureDir) 'OK' 'Warning') }
     }
 
     Remove-Item -LiteralPath $StartLink, $DesktopLink -ErrorAction SilentlyContinue
@@ -234,21 +208,15 @@ if ($Uninstall) {
     # collected data (battery history, settings) stays unless the user wants it gone
     $keep = @('battery-history.txt', 'settings.ini')
     $hasData = Test-Path -LiteralPath (Join-Path $StateDir 'battery-history.txt')
-    if ($hasData -and (Read-YesNo (T 'setup.uninstall.keep'))) {
+    if ($hasData -and (Show-Box (T 'setup.uninstall.keep') 'YesNo' 'Question') -eq 'Yes') {
         Get-ChildItem -LiteralPath $StateDir -Force -ErrorAction SilentlyContinue |
             Where-Object { $keep -notcontains $_.Name } |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Step (T 'setup.uninstall.kept' $StateDir)
     } else {
         Remove-Item -LiteralPath $StateDir -Recurse -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $InstallDir) { Write-Fail (T 'setup.removed.folderfail' $InstallDir) }
-    else { Write-Step (T 'setup.removed.files') }
-
-    Write-Host ''
-    Write-Host "  $(T 'setup.uninstalled')" -ForegroundColor White
-    Wait-AnyKey
+    if (Test-Path -LiteralPath $InstallDir) { [void](Show-Box (T 'setup.removed.folderfail' $InstallDir) 'OK' 'Warning') }
     exit
 }
 
@@ -257,54 +225,13 @@ if ($Uninstall) {
 # ==============================================================================
 $isUpdate = Test-Path -LiteralPath $UninstKey
 
-if ($Update) {
-    # started by the app: keep everything as it is
-    $wantDesktop  = Test-Path -LiteralPath $DesktopLink
-    $wantHotkey   = [bool]($HotkeyLinks | Where-Object { Test-Path -LiteralPath $_ })
-    $wantSchedule = Test-TaskExists $CleanupTask
-    $wantUpdates  = Test-TaskExists $UpdateTask
-    $updateMode   = Get-LoaleoSetting 'update' 'notify'
-    $deleteDownload = $false
-    Write-Header (T 'setup.title.update' $AppName $AppVersion)
-} else {
-    # Language first (German is the default)
-    Clear-Host
-    Write-Host ''
-    Write-Host '  loaleo PC Tool' -ForegroundColor White
-    Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGray
-    Write-Host ''
-    $lang = Read-Key 'Sprache / Language:  [D] Deutsch   [E] English' @('D', 'E', "`r")
-    $langCode = if ($lang -eq 'E') { 'en' } else { 'de' }
-    Import-LangTexts $langCode
-
-    Write-Header $(if ($isUpdate) { T 'setup.title.update' $AppName $AppVersion } else { T 'setup.title.install' $AppName $AppVersion })
-    Write-Host "  $(T 'setup.f.focus')" -ForegroundColor Gray
-    Write-Host "  $(T 'setup.f.rules')" -ForegroundColor Gray
-    Write-Host "  $(T 'setup.f.check')" -ForegroundColor Gray
-    Write-Host "  $(T 'setup.f.cleanup')" -ForegroundColor Gray
-    Write-Host ''
-    Write-Host "  $(T 'setup.folder' $InstallDir)" -ForegroundColor DarkGray
-    Write-Host ''
-    if (-not (Read-YesNo $(if ($isUpdate) { T 'setup.ask.update' } else { T 'setup.ask.install' }))) { exit }
-
-    $wantDesktop  = Read-YesNo (T 'setup.ask.desktop')
-    $wantHotkey   = Read-YesNo (T 'setup.ask.hotkey')
-    $wantSchedule = Read-YesNo (T 'setup.ask.reminder')
-    $wantUpdates  = Read-YesNo (T 'setup.ask.silent')
-    if ($wantUpdates) { $wantUpdates = Confirm-Winget }
-    $m = Read-Key (T 'setup.ask.updates') @('1', '2', '3')
-    $updateMode   = @{ '1' = 'auto'; '2' = 'notify'; '3' = 'off' }[$m]
-    $download     = Get-DownloadToDelete
-    $deleteDownload = $false
-    if ($download) {
-        Write-Host ''
-        Write-Host "  $(T 'setup.delete.what')" -ForegroundColor Gray
-        Write-Host "    $($download.Folder)" -ForegroundColor DarkGray
-        if ($download.Zip) { Write-Host "    $($download.Zip)" -ForegroundColor DarkGray }
-        $deleteDownload = Read-YesNo (T 'setup.ask.delete')
-    }
-    Write-Host ''
-}
+# no questions: a new install gets the defaults, a reinstall or update keeps what is there
+$wantDesktop  = (-not $isUpdate) -or (Test-Path -LiteralPath $DesktopLink)
+$wantHotkey   = (-not $isUpdate) -or [bool]($HotkeyLinks | Where-Object { Test-Path -LiteralPath $_ })
+$wantSchedule = Test-TaskExists $CleanupTask   # turned on in the app (needs admin)
+$wantUpdates  = Test-TaskExists $UpdateTask    # turned on in the app (needs admin)
+$updateMode   = Get-LoaleoSetting 'update' 'notify'
+$download     = if ($Update) { $null } else { Get-DownloadToDelete }
 
 # --- Files & app -----------------------------------------------------------------
 try {
@@ -322,7 +249,7 @@ try {
     Build-App
     Write-Step (T 'setup.s.built')
 
-    if (-not $Update) { Set-LoaleoSetting 'lang' $script:LangCode }
+    if (-not (Get-LoaleoSetting 'lang' '')) { Set-LoaleoSetting 'lang' $script:LangCode }
     Set-LoaleoSetting 'update' $updateMode
 
     New-AppShortcut $StartLink
@@ -348,7 +275,7 @@ try {
         Publisher       = 'loaleo'
         DisplayIcon     = "$Exe,0"
         InstallLocation = $InstallDir
-        UninstallString = "`"$PsExe`" -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\Setup.ps1`" -Uninstall"
+        UninstallString = "`"$PsExe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$InstallDir\Setup.ps1`" -Uninstall"
         InstallDate     = (Get-Date -Format 'yyyyMMdd')
     }
     foreach ($p in $props.GetEnumerator()) { Set-ItemProperty -Path $UninstKey -Name $p.Key -Value $p.Value }
@@ -357,8 +284,8 @@ try {
     Set-ItemProperty -Path $UninstKey -Name NoRepair      -Value 1 -Type DWord
     Write-Step (T 'setup.s.listed')
 } catch {
-    Write-Fail (T 'setup.failed' $_.Exception.Message)
-    Wait-AnyKey; exit 1
+    [void](Show-Box (T 'setup.failed' $_.Exception.Message) 'OK' 'Error')
+    exit 1
 }
 
 # --- Ctrl+Alt+M, Wi-Fi rules, update check ------------------------------------------
@@ -376,33 +303,9 @@ $actions = @()
 if ($wantSchedule) { $actions += 'install-cleanup' } elseif (Test-TaskExists $CleanupTask) { $actions += 'remove-cleanup' }
 if ($wantUpdates)  { $actions += 'install-updates' } elseif (Test-TaskExists $UpdateTask)  { $actions += 'remove-updates' }
 if ((Test-Path -LiteralPath $SecureDir) -and -not ($wantSchedule -or $wantUpdates)) { $actions += 'refresh' }
-if ($actions.Count -gt 0) {
-    Write-Host "  $(T 'setup.adminprompt')" -ForegroundColor DarkGray
-    [void](Invoke-Admin ($actions -join ','))
-}
-if ($wantSchedule) {
-    if (Test-TaskExists $CleanupTask) { Write-Step (T 'setup.s.reminder') } else { Write-Fail (T 'setup.s.reminderfail') }
-} else { Write-Skip (T 'setup.s.noreminder') }
-if ($wantUpdates) {
-    if (Test-TaskExists $UpdateTask) { Write-Step (T 'setup.s.silent') } else { Write-Fail (T 'setup.s.silentfail') }
-} else { Write-Skip (T 'setup.s.nosilent') }
+if ($actions.Count -gt 0) { [void](Invoke-Admin ($actions -join ',')) }   # only when such a feature is already on
 
-# --- Done ---------------------------------------------------------------------------------
-Write-Host ''
-Write-Host "  $(T 'setup.done' $AppName)" -ForegroundColor White
-
-if ($Update) {
-    if ($CleanupFolder -and $CleanupFolder -like "$env:TEMP*") { Remove-Later $CleanupFolder '' }
-    Start-Process -FilePath $Exe -WorkingDirectory $InstallDir
-    Start-Sleep -Seconds 2
-    exit
-}
-
-if ($deleteDownload -and $download) {
-    Remove-Later $download.Folder $download.Zip
-    Write-Host "  $(T 'setup.deleting')" -ForegroundColor DarkGray
-}
-Write-Host ''
-if (Read-YesNo (T 'setup.ask.start' $AppName)) {
-    Start-Process -FilePath $Exe -WorkingDirectory $InstallDir
-}
+# --- Done: the app opens - that is the confirmation ---------------------------------------
+if ($Update -and $CleanupFolder -and $CleanupFolder -like "$env:TEMP*") { Remove-Later $CleanupFolder '' }
+if ($download) { Remove-Later $download.Folder $download.Zip }   # the downloaded ZIP and folder, nothing else
+if (-not $env:LOALEO_NO_START) { Start-Process -FilePath $Exe -WorkingDirectory $InstallDir }

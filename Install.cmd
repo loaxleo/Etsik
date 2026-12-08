@@ -1,5 +1,5 @@
 @echo off
-rem loaleo PC Tool - setup
+rem loaleo PC Tool - setup: no window, no questions; the app opens at the end
 if not exist "%~dp0src\Setup.ps1" (
   echo.
   echo   Bitte die ZIP-Datei zuerst entpacken: Rechtsklick ^> Alle extrahieren.
@@ -8,4 +8,4 @@ if not exist "%~dp0src\Setup.ps1" (
   pause
   exit /b 1
 )
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0src\Setup.ps1"
+start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0src\Setup.ps1"
