@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.2.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("7.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.3.0.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.2.1";
+        public const string Version = "7.3.0";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -984,7 +984,7 @@ namespace Loaleo
         static readonly Dictionary<string, string> Accents = new Dictionary<string, string>
         {
             { "himmel", "#2580C1" }, { "lavendel", "#825EB9" }, { "rose", "#B94769" },
-            { "sand", "#BA6826" }, { "salbei", "#48823B" }, { "graphit", "#FF5A1F" }, { "weiss", "#FF5A1F" }
+            { "sand", "#BA6826" }, { "salbei", "#48823B" }, { "graphit", "#F0EEE8" }, { "weiss", "#1C1C1A" }
         };
 
         public static readonly Dictionary<string, Palette> All = new Dictionary<string, Palette>
@@ -1101,7 +1101,7 @@ namespace Loaleo
             using (var b = new SolidBrush(track)) g.FillPath(b, path);
             float k = r.Height - S(6);
             float kx = state == 1 ? r.Right - S(3) - k : state == 0 ? r.X + S(3) : r.X + (r.Width - k) / 2f;
-            Color knob = state == 1 ? Color.White : IsDark ? P.LedOff : P.ShadowLight;
+            Color knob = state == 1 ? (Neutral ? P.Bg : Color.White) : IsDark ? P.LedOff : P.ShadowLight;
             using (var b = new SolidBrush(knob)) g.FillEllipse(b, kx, r.Y + S(3), k, k);
             g.SmoothingMode = old;
         }
@@ -2049,10 +2049,10 @@ namespace Loaleo
         Point from = new Point(-1, 0), to;      // X = half hour, Y = day
         bool paint;
 
-        // same measures as in Xifez: hours at 60, grid from 84, rows 28 high
+        // same measures as in Xifez: days at 58, grid from 84 to 280, columns Mon..Sun from left
         static int Head { get { return Theme.S(28); } }
-        static int RowH { get { return Theme.S(28); } }
-        public static int Needed { get { return Head + 7 * RowH; } }
+        static int GridH { get { return Theme.S(196); } }
+        public static int Needed { get { return Head + GridH; } }
         int LabelW { get { return Theme.S(40); } }
 
         public WeekGrid()
@@ -2061,20 +2061,21 @@ namespace Loaleo
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
 
-        static bool[] Day(int d, bool readOnly)
+        public static bool[] Day(int d, bool readOnly)
         {
             DateTime monday = DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek + 6) % 7));
             bool[] s = readOnly ? Zeiten.On(monday.AddDays(d)) : Zeiten.Week(d);
             return s ?? new bool[48];
         }
 
-        RectangleF Area { get { return new RectangleF(LabelW, Head, Width - LabelW - Theme.S(10), 7 * RowH); } }
+        RectangleF Area { get { return new RectangleF(LabelW, Head, Width - LabelW - Theme.S(10), GridH); } }
+        float Col { get { return Area.Width / 7f; } }
 
         Point Slot(Point q)
         {
             RectangleF r = Area;
-            int x = First + (int)Math.Floor((q.X - r.X) / r.Width * (48 - First)), d = (int)Math.Floor((q.Y - r.Y) / RowH);
-            return new Point(Math.Max(First, Math.Min(47, x)), Math.Max(0, Math.Min(6, d)));
+            int i = First + (int)Math.Floor((q.Y - r.Y) / r.Height * (48 - First)), d = (int)Math.Floor((q.X - r.X) / Col);
+            return new Point(Math.Max(First, Math.Min(47, i)), Math.Max(0, Math.Min(6, d)));
         }
 
         bool Dragged(int d, int i)
@@ -2129,30 +2130,193 @@ namespace Loaleo
             g.Clear(Parent != null ? Parent.BackColor : p.Bg);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             RectangleF r = Area;
-            float c = r.Width / (48 - First);
+            float c = r.Height / (48 - First), cw = Col;
             for (int h = 6; h <= 24; h += 3)
-                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - Theme.S(15), Theme.S(4), Theme.S(30), Theme.S(20)), p.Muted, Theme.Center);
+                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle(Theme.S(6), (int)(r.Y + (h * 2 - First) * c) - Theme.S(10), Theme.S(26), Theme.S(20)), p.Muted,
+                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             string[] names = L.T("times.days").Split(',');
             int today = ((int)DateTime.Today.DayOfWeek + 6) % 7;
             Color track = Theme.Mix(p.Bg, p.LedOff, 0.6f);
             for (int d = 0; d < 7; d++)
             {
-                float y = r.Y + d * RowH;
+                float x = r.X + d * cw;
                 TextRenderer.DrawText(g, d < names.Length ? names[d] : "", d == today ? Theme.Bold : Theme.Normal,
-                    new Rectangle(Theme.S(10), (int)y, LabelW - Theme.S(10), RowH), d == today ? p.Text : p.Muted,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                var row = new RectangleF(r.X, y + Theme.S(4), r.Width, Theme.S(20));
-                using (GraphicsPath q = Theme.Round(row, Theme.S(5))) using (var b = new SolidBrush(track)) g.FillPath(b, q);
+                    new Rectangle((int)x, Theme.S(2), (int)cw, Theme.S(24)), d == today ? p.Text : p.Muted, Theme.Center);
+                var col = new RectangleF(x + Theme.S(3), r.Y, cw - Theme.S(6), r.Height);
+                using (GraphicsPath q = Theme.Round(col, Theme.S(5))) using (var b = new SolidBrush(track)) g.FillPath(b, q);
                 bool[] s = Day(d, ReadOnly);
                 for (int i = First; i < 48; i++)
                 {
                     if (!(Dragged(d, i) ? paint : s[i])) continue;
                     int end = i;
                     while (end + 1 < 48 && (Dragged(d, end + 1) ? paint : s[end + 1])) end++;
-                    using (GraphicsPath q = Theme.Round(new RectangleF(r.X + (i - First) * c + 0.5f, row.Y, (end - i + 1) * c - 1, row.Height), Theme.S(5)))
+                    using (GraphicsPath q = Theme.Round(new RectangleF(col.X, r.Y + (i - First) * c + 0.5f, col.Width, (end - i + 1) * c - 1), Theme.S(5)))
                     using (var b = new SolidBrush(Theme.Led)) g.FillPath(b, q);
                     i = end;
                 }
+            }
+        }
+    }
+
+    // ==========================================================================
+    // Type in times, like Xifez: from, until, days; below every time as a line, "−" removes it
+    // ==========================================================================
+    class TypeTimes : Control
+    {
+        public readonly TextBox From = new TextBox(), Till = new TextBox();
+        readonly bool[] pick = { true, true, true, true, true, false, false };
+        readonly List<KeyValuePair<Rectangle, Action>> spots = new List<KeyValuePair<Rectangle, Action>>();
+        Point mouse = new Point(-1, -1);
+        public Action<string> Say;
+
+        public TypeTimes()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            foreach (TextBox t in new[] { From, Till })
+            {
+                t.BorderStyle = BorderStyle.None;
+                t.Font = Theme.Normal;
+                TextBox me = t;
+                t.KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; if (me == From) Till.Focus(); else AddTime(); } };
+                Controls.Add(t);
+            }
+            From.HandleCreated += delegate { SendMessage(From.Handle, 0x1501, (IntPtr)1, L.T("type.from")); };
+            Till.HandleCreated += delegate { SendMessage(Till.Handle, 0x1501, (IntPtr)1, L.T("type.till")); };
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+
+        protected override void OnMouseMove(MouseEventArgs e) { mouse = e.Location; Cursor = Hit(e.Location) != null ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { mouse = new Point(-1, -1); Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e) { Action a = Hit(e.Location); if (a != null) { a(); Invalidate(); } base.OnMouseClick(e); }
+
+        Action Hit(Point q) { foreach (var s in spots) if (s.Key.Contains(q)) return s.Value; return null; }
+
+        class Block { public int From, To; public List<int> Days = new List<int>(); }
+
+        static List<Block> Blocks()
+        {
+            var list = new List<Block>();
+            for (int d = 0; d < 7; d++)
+            {
+                bool[] s = WeekGrid.Day(d, false);
+                for (int i = 0; i < 48; i++)
+                {
+                    if (!s[i]) continue;
+                    int e = i;
+                    while (e + 1 < 48 && s[e + 1]) e++;
+                    Block b = list.Find(delegate(Block x) { return x.From == i * 30 && x.To == (e + 1) * 30; });
+                    if (b == null) { b = new Block { From = i * 30, To = (e + 1) * 30 }; list.Add(b); }
+                    b.Days.Add(d);
+                    i = e;
+                }
+            }
+            list.Sort(delegate(Block a, Block b) { return a.From != b.From ? a.From.CompareTo(b.From) : a.To.CompareTo(b.To); });
+            return list;
+        }
+
+        static string DayRange(List<int> d)
+        {
+            string[] n = L.T("times.days").Split(',');
+            var parts = new List<string>();
+            for (int i = 0; i < d.Count; i++)
+            {
+                int j = i;
+                while (j + 1 < d.Count && d[j + 1] == d[j] + 1) j++;
+                parts.Add(j - i >= 2 ? n[d[i]] + "–" + n[d[j]] : j > i ? n[d[i]] + ", " + n[d[j]] : n[d[i]]);
+                i = j;
+            }
+            return string.Join(", ", parts.ToArray());
+        }
+
+        static string Clock(int min) { return (min / 60).ToString("00") + ":" + (min % 60).ToString("00"); }
+
+        static int Parse(string text)
+        {
+            Match t = Regex.Match((text ?? "").Trim(), @"^(\d{1,2})(?:[:.h ]?(\d{2}))?$");
+            if (!t.Success) return -1;
+            int h = int.Parse(t.Groups[1].Value), mi = t.Groups[2].Success ? int.Parse(t.Groups[2].Value) : 0;
+            return h <= 24 && mi < 60 && h * 60 + mi <= 1440 ? h * 60 + mi : -1;
+        }
+
+        public void AddTime()
+        {
+            int a = Parse(From.Text), b = Parse(Till.Text);
+            if (a < 0 || b < 0) { Say(L.T("type.bad")); return; }
+            if (b <= a) { Say(L.T("type.order")); return; }
+            if (Array.IndexOf(pick, true) < 0) { Say(L.T("type.day")); return; }
+            for (int d = 0; d < 7; d++)
+            {
+                if (!pick[d]) continue;
+                bool[] s = WeekGrid.Day(d, false);
+                for (int i = a / 30; i <= (b + 29) / 30 - 1 && i < 48; i++) s[i] = true;   // every half hour it touches
+                Zeiten.SetWeek(d, s);
+            }
+            From.Text = Till.Text = "";
+            From.Focus();
+            Invalidate();
+        }
+
+        void Remove(Block b)
+        {
+            foreach (int d in b.Days)
+            {
+                bool[] s = WeekGrid.Day(d, false);
+                for (int i = b.From / 30; i < b.To / 30; i++) s[i] = false;
+                Zeiten.SetWeek(d, s);
+            }
+        }
+
+        void Field(Graphics g, TextBox t, Rectangle box)
+        {
+            Palette p = Theme.P;
+            using (GraphicsPath q = Theme.Round(box, Theme.S(12))) using (var b = new SolidBrush(p.Face)) g.FillPath(b, q);
+            if (t.BackColor != p.Face) t.BackColor = p.Face;
+            if (t.ForeColor != p.Text) t.ForeColor = p.Text;
+            int th = t.PreferredHeight;
+            var tb = new Rectangle(box.X + Theme.S(10), box.Y + (box.Height - th) / 2, box.Width - Theme.S(20), th);
+            if (t.Bounds != tb) t.Bounds = tb;
+        }
+
+        // same measures as Xifez (this control starts 10 below the head, 10 from the window edge)
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : p.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            spots.Clear();
+            int m = Theme.S(10), w = Width, top = 0;
+            int fw = (w - 2 * m - Theme.S(30)) / 2;
+            Field(g, From, new Rectangle(m - Theme.S(10), top, fw + Theme.S(10), Theme.S(36)));
+            TextRenderer.DrawText(g, "–", Theme.Normal, new Rectangle(m + fw, top, Theme.S(30), Theme.S(36)), p.Muted, Theme.Center);
+            Field(g, Till, new Rectangle(m + fw + Theme.S(30), top, fw + Theme.S(10), Theme.S(36)));
+            string[] n = L.T("times.days").Split(',');
+            float cw = (w - 2 * m + Theme.S(20)) / 7f;
+            for (int d = 0; d < 7; d++)
+            {
+                int k = d;
+                var r = new Rectangle((int)(m - Theme.S(10) + d * cw), top + Theme.S(46), (int)cw, Theme.S(34));
+                spots.Add(new KeyValuePair<Rectangle, Action>(r, delegate { pick[k] = !pick[k]; }));
+                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, rad = Theme.S(14);
+                bool h = r.Contains(mouse);
+                using (var b = new SolidBrush(pick[d] ? Theme.Led : h ? p.FaceOn : p.Face)) g.FillEllipse(b, cx - rad, cy - rad, 2 * rad, 2 * rad);
+                TextRenderer.DrawText(g, n[d], Theme.SmallBold, r, pick[d] ? (Theme.Neutral ? p.Bg : Color.White) : p.Text, Theme.Center);
+            }
+            int y = top + Theme.S(110);
+            List<Block> all = Blocks();
+            if (all.Count == 0) TextRenderer.DrawText(g, L.T("type.none"), Theme.Small, new Rectangle(m, y - Theme.S(12), w - 2 * m, Theme.S(24)), p.Muted, Theme.Left);
+            foreach (Block b in all)
+            {
+                if (y > Height - Theme.S(16)) break;
+                Block bb = b;
+                var minus = new Rectangle(m - Theme.S(10), y - Theme.S(16), Theme.S(30), Theme.S(32));
+                spots.Add(new KeyValuePair<Rectangle, Action>(minus, delegate { Remove(bb); }));
+                TextRenderer.DrawText(g, "−", Theme.Title, minus, minus.Contains(mouse) ? p.Text : p.Muted, Theme.Center);
+                TextRenderer.DrawText(g, Clock(b.From) + "–" + Clock(b.To), Theme.Normal, new Rectangle(m + Theme.S(18), y - Theme.S(16), Theme.S(110), Theme.S(32)), p.Text, Theme.Left);
+                TextRenderer.DrawText(g, DayRange(b.Days), Theme.Small, new Rectangle(m + Theme.S(128), y - Theme.S(16), w - 2 * m - Theme.S(128), Theme.S(32)), p.Muted, Theme.Right);
+                y += Theme.S(32);
             }
         }
     }
@@ -2256,7 +2420,7 @@ namespace Loaleo
         readonly Stat statBattery = new Stat();
         readonly ToolTip tips = new ToolTip() { Active = false };   // no hover texts
         bool batteryShown;
-        readonly Caption backLink = new Caption(true), versionLink = new Caption(true);
+        readonly Caption backLink = new Caption(true), versionLink = new Caption(true), headLink = new Caption(true);
         string view = "main";
         EventHandler messageClick = null;
         bool busy = false;
@@ -2298,6 +2462,11 @@ namespace Loaleo
             header.Controls.Add(colorButton);
             header.Controls.Add(statBattery);
             header.Controls.Add(closeButton);
+            headLink.TextFont = Theme.SmallBold;
+            headLink.Muted = true;
+            headLink.Visible = false;
+            headLink.Click += delegate { ShowMessage(null); ShowView("calendar"); };
+            header.Controls.Add(headLink);
             backLink.TextFont = Theme.SmallBold;
             backLink.Muted = true;   // like Xifez: quiet, text colour on hover
             backLink.Left0 = true;
@@ -2330,7 +2499,7 @@ namespace Loaleo
             Controls.Add(header);
             body.BringToFront();
 
-            KeyDown += OnKey;
+            // no keyboard shortcuts: everything by click, like Xifez
             FormClosing += delegate { SavePosition(); };
             Activated += delegate { if (view == "main") Rebuild(); CheckForUpdateInBackground(); };
             jobTimer.Tick += delegate { PollJob(); };
@@ -2369,7 +2538,7 @@ namespace Loaleo
             {
                 Theme.Use(look);
                 ApplyTheme();
-                foreach (string v in new[] { "main", "settings", "rules", "times", "calendar", "auto" })
+                foreach (string v in new[] { "main", "settings", "rules", "times", "type", "calendar", "auto" })
                 {
                     ShowView(v);
                     Application.DoEvents();
@@ -2443,6 +2612,9 @@ namespace Loaleo
             backLink.Visible = !main;
             backLink.Text = "\u2039  " + (pageTitle ?? "");
             versionLink.Visible = main || versionNote != null;   // version on the main screen; short messages everywhere
+            // times: the calendar top right, like Xifez
+            headLink.Visible = view == "times" && versionNote == null;
+            headLink.Text = Zeiten.Calendar != null ? CalendarName() : L.T("times.calendar");
             UpdateVersionLink();
             LayoutHeader();
             header.Invalidate();
@@ -2454,6 +2626,7 @@ namespace Loaleo
         void UpdateVersionLink()
         {
             versionLink.Visible = view == "main" || versionNote != null;
+            headLink.Visible = view == "times" && versionNote == null;
             bool news = updateVersion != null && versionNote == null;
             versionLink.Text = versionNote ?? (news ? L.F("update.head", updateVersion) : "v" + App.Version);
             versionLink.Accent = news;
@@ -2486,6 +2659,8 @@ namespace Loaleo
             int left = backLink.Visible ? backLink.Right + Theme.S(8) : hx + Theme.S(90);   // never over the title or the switches
             vw = Math.Min(vw, header.Width - hx - b - left);
             versionLink.SetBounds(header.Width - hx - b - vw, 0, vw, h);
+            int kw = TextRenderer.MeasureText(headLink.Text ?? "", Theme.SmallBold).Width + Theme.S(8);
+            headLink.SetBounds(header.Width - hx - b - kw, 0, kw, h);
             int x = hx + TextRenderer.MeasureText("loaleo", Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(4);
             modeButton.SetBounds(x, (h - b) / 2, b, b);
             colorButton.SetBounds(x + b, (h - b) / 2, b, b);
@@ -2624,6 +2799,7 @@ namespace Loaleo
                 case "rules": BuildRules(); break;
                 case "times": BuildTimes(); break;
                 case "calendar": BuildCalendar(); break;
+                case "type": BuildType(); break;
                 case "winget": BuildWinget(); break;
                 case "battery": BuildBattery(); break;
                 case "startup": BuildStartup(); break;
@@ -3010,9 +3186,63 @@ namespace Loaleo
             var grid = new WeekGrid();
             grid.ReadOnly = linked;
             Add(grid, WeekGrid.Needed, Theme.S(4));
-            AddNote(linked ? L.F("times.from", CalendarName()) : L.T("times.drag"), Theme.S(8));
-            AddRow(L.T("times.calendar"), null, linked ? CalendarName() : L.T("times.connect"), delegate { ShowMessage(null); ShowView("calendar"); });
+            var note = new Caption(false);
+            note.Muted = true;
+            note.TextFont = Theme.Small;
+            note.Text = linked ? L.F("times.from", CalendarName()) : L.T("times.drag");
+            Add(note, Theme.S(24), 0);
+            // calendar: top right in the head (like Xifez); below: type in, reset
+            if (!linked)
+                BottomLinks(new[] { L.T("times.type"), L.T("times.reset") }, new EventHandler[] {
+                    delegate { ShowMessage(null); ShowView("type"); },
+                    delegate { for (int i = 0; i < 7; i++) { var s = new bool[48]; if (i < 5) for (int k = 16; k < 34; k++) s[k] = k < 24 || k >= 26; Zeiten.SetWeek(i, s); } Rebuild(); } });
             AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        // links at the bottom, in equal columns like the main screen (and like Xifez)
+        void BottomLinks(string[] names, EventHandler[] acts)
+        {
+            int n = names.Length, col = (ClientSize.Width - Theme.S(30)) / 3, h = Theme.S(30), top = body.ClientSize.Height - h;
+            int start = Theme.S(15) + (3 - n) * col / 2;
+            for (int i = 0; i < n; i++)
+            {
+                var l = new Caption(true);
+                l.Muted = true;
+                l.TextFont = Theme.Bold;
+                l.Text = names[i];
+                l.Click += acts[i];
+                int lw = TextRenderer.MeasureText(names[i], Theme.Bold).Width + Theme.S(8);
+                int mid = start + col / 2 + i * col - Padding.Left;
+                l.SetBounds(mid - lw / 2, top, lw, h);
+                l.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                body.Controls.Add(l);
+            }
+        }
+
+        // the main action at the bottom, in the accent - like "Link einfügen" in Xifez
+        void BottomPills(string[] names, EventHandler[] acts, int primary)
+        {
+            int w = body.ClientSize.Width, h = Theme.S(40), each = (w - Theme.S(20)) / names.Length;
+            for (int i = 0; i < names.Length; i++)
+            {
+                var pl = new Pill();
+                pl.Text = names[i];
+                pl.Primary = i == primary;
+                pl.Click += acts[i];
+                pl.SetBounds(Theme.S(10) + i * each, body.ClientSize.Height - h, each, h);
+                pl.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                body.Controls.Add(pl);
+            }
+        }
+
+        void BuildType()
+        {
+            AddCaption(L.T("caption.type"));
+            var t = new TypeTimes();
+            t.Say = delegate(string m) { ShowMessage(m); };
+            Add(t, body.ClientSize.Height - Theme.S(10) - Theme.S(50), 0);
+            BottomPills(new[] { L.T("type.add") }, new EventHandler[] { delegate { t.AddTime(); } }, 0);
+            AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("times"); });
         }
 
         void BuildCalendar()
@@ -3024,8 +3254,8 @@ namespace Loaleo
                 string when = f == null ? L.T("cal.never") : L.F("cal.fetched", f.Value.Date == DateTime.Today ? L.F("cal.today", f.Value.ToString("HH:mm")) : f.Value.ToString("dd.MM. HH:mm"));
                 AddLine(L.F("cal.linked", CalendarName()), null, Theme.S(2));
                 AddNote(when + " · " + L.T("cal.auto"), Theme.S(10));
-                AddPills(new[] { L.T("cal.refresh"), L.T("cal.unlink") },
-                         new EventHandler[] { delegate { Connect(Zeiten.Calendar); }, delegate { Zeiten.Disconnect(); ShowView("times"); } }, 0);
+                BottomPills(new[] { L.T("cal.refresh"), L.T("cal.unlink") },
+                         new EventHandler[] { delegate { Connect(Zeiten.Calendar); }, delegate { Zeiten.Disconnect(); ShowView("times"); } }, -1);
             }
             else
             {
@@ -3038,20 +3268,20 @@ namespace Loaleo
                     t.LeftText = L.T(k);
                     Add(t, t.NeededHeight(body.ClientSize.Width), Theme.S(4));
                 }
-                y += Theme.S(6);
-                // the main action as accent text, like "Alles erledigen"
-                AddPills(new[] { L.T("cal.paste") }, new EventHandler[] { delegate
+                // the main action at the bottom in the accent, like Xifez; above it, small and grey: a table
+                BottomPills(new[] { L.T("cal.paste") }, new EventHandler[] { delegate
                 {
                     string text = null;
                     try { text = Clipboard.GetText(); } catch { }
                     Connect(text);
                 } }, 0);
-                // rarely needed: a week from a table, so only small
                 var table = new Row();
                 table.Plain = true;
                 table.Title = L.T("cal.table");
                 table.Click += delegate { ImportTable(); };
-                Add(table, Theme.S(26), 0);
+                table.SetBounds(0, body.ClientSize.Height - Theme.S(40) - Theme.S(26), body.ClientSize.Width, Theme.S(22));
+                table.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                body.Controls.Add(table);
             }
             AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("times"); });
         }

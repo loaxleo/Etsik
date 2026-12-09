@@ -22,7 +22,7 @@ A small, quiet helper for Windows laptops and PCs. <i>Etsik is "Kiste" (German f
 | **C: aufräumen** | Temp-Dateien, Caches, Papierkorb, Windows-Datenträgerbereinigung, WinSxS. Automatisch, der Fortschritt läuft am Knopf mit. Persönliche Dateien und Downloads bleiben unberührt. |
 | **App-Updates** | Alle Programme über winget aktualisieren. Optional still, ohne Admin-Abfrage pro App. |
 | **WLAN-Regeln** | Pro WLAN: Ton stumm, Lautstärke 25 %, Energiesparmodus, Bluetooth aus oder an. Wird beim Trennen rückgängig gemacht. Statt eines WLANs geht auch «Meine Zeiten». |
-| **Zeiten** | Stundenplan oder Arbeitszeiten: Woche zum Ziehen oder Kalender verbinden (Google, Apple, Outlook, per Abo-Link, ohne Konto). Gilt automatisch auch für [Xifez](https://github.com/loaxleo/Xifez). |
+| **Zeiten** | Stundenplan oder Arbeitszeiten: Woche zum Ziehen (Tage als Spalten), Zeiten eintippen oder Kalender verbinden (Google, Apple, Outlook, per Abo-Link, ohne Konto). Gilt automatisch auch für [Xifez](https://github.com/loaxleo/Xifez). |
 | **Akku** | Zustand, Ladezyklen und Kapazität im Verlauf (Klick auf die Prozentzahl oben). |
 | **Autostart** | Programme, die mit Windows starten, ein- und ausschalten. |
 | **Farben** | Weiss, Graphit und fünf sanfte Farbtöne; Deutsch und Englisch. Mit Xifez: gleiche Farbe in beiden Apps. |
