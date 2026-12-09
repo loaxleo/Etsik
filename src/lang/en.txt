@@ -335,3 +335,5 @@ cal.err.offline=No connection
 cal.err.unreachable=Link does not open
 cal.err.notcal=Not a calendar link
 cal.err.unreadable=Calendar not readable
+set.xifez=Focus wakes Xifez
+set.xifez.ad=Also by loaleo: Xifez, against distraction ›

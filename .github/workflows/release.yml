@@ -115,6 +115,21 @@ jobs:
           if ($k.ExitCode -ne 0) { Get-Content $log -ErrorAction SilentlyContinue; throw 'Google calendar did not connect' }
           if (-not (Select-String -Path (Join-Path $times 'zeiten.ini') -Pattern 'kalendername=Google' -Quiet)) { throw 'calendar not stored' }
 
+      - name: Pictures of every page
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Etsik\etsik.exe'
+          $p = Start-Process $exe -ArgumentList '--bilder', "`"$env:GITHUB_WORKSPACE\seiten`"" -Wait -PassThru
+          Get-ChildItem "$env:GITHUB_WORKSPACE\seiten" | Select-Object -ExpandProperty Name
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seiten
+          path: seiten
+          if-no-files-found: ignore
+
       - name: Uninstall
         shell: powershell
         env:

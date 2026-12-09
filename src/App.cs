@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.1.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("7.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.2.0.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.1.2";
+        public const string Version = "7.2.0";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -103,6 +103,8 @@ namespace Loaleo
             string v;
             return data.TryGetValue(key, out v) && v.Length > 0 ? v : fallback;
         }
+
+        public static int Int(string key, int fallback) { int v; return int.TryParse(Get(key, ""), out v) ? v : fallback; }
 
         public static void Set(string key, string value)
         {
@@ -1016,9 +1018,39 @@ namespace Loaleo
         // colour dot: next colour, or back to the colour from white/graphite
         public static void NextColor()
         {
-            if (Neutral) { Set(ColorKey); return; }
-            int i = Array.IndexOf(Colors, P.Key);
-            Set(Colors[(i + 1) % Colors.Length]);
+            if (Neutral) Set(ColorKey);
+            else Set(Colors[(Array.IndexOf(Colors, P.Key) + 1) % Colors.Length]);
+            Share();
+        }
+
+        // same look in Xifez (Zeiten.cs): Xifez names its colours differently
+        static readonly string[] Ours = { "himmel", "lavendel", "rose", "sand", "salbei" };
+        static readonly string[] Theirs = { "blau", "violett", "rot", "orange", "gruen" };
+
+        public static void Use(string key) { Set(key); }
+
+        static void Share()
+        {
+            string look = Neutral ? "ruhe:" + P.Key : "farbe:" + Theirs[Array.IndexOf(Ours, P.Key)];
+            long t;
+            Zeiten.SetLook(look, out t);
+            Settings.Set("lookstand", t.ToString());
+        }
+
+        // look from Xifez, if newer; true = changed
+        public static bool TakeShared()
+        {
+            long mine, t;
+            long.TryParse(Settings.Get("lookstand", "0"), out mine);
+            string look = Zeiten.NewLook(mine, out t);
+            if (look == null) return false;
+            Settings.Set("lookstand", t.ToString());
+            string[] p = look.Split(':');
+            if (p.Length != 2) return false;
+            string key = p[0] == "ruhe" ? p[1] : p[0] == "farbe" && Array.IndexOf(Theirs, p[1]) >= 0 ? Ours[Array.IndexOf(Theirs, p[1])] : null;
+            if (key == null || !All.ContainsKey(key) || key == P.Key) return false;   // yellow and pink only exist in Xifez
+            Set(key);
+            return true;
         }
 
         public static Color Mix(Color a, Color b, float t)
@@ -1075,7 +1107,7 @@ namespace Loaleo
         }
 
         // half-moon: white <-> graphite
-        public static void ToggleNeutral() { Set(P.Key == "weiss" ? "graphit" : "weiss"); }
+        public static void ToggleNeutral() { Set(P.Key == "weiss" ? "graphit" : "weiss"); Share(); }
 
         public static float Scale = 1f;
         public static int S(float v) { return (int)Math.Round(v * Scale); }
@@ -2123,6 +2155,23 @@ namespace Loaleo
         }
     }
 
+    // ==========================================================================
+    // Xifez: "Fokus weckt Xifez" (switch in Etsik). Xifez has its own switch the other way round.
+    // ==========================================================================
+    static class Partner
+    {
+        public static bool On { get { return Settings.Get("xifez", "0") == "1"; } }
+
+        public static void Focus(bool on)
+        {
+            if (!On || !File.Exists(Zeiten.XifezExe)) return;
+            // off: only if Xifez runs (it goes back to its plan); never start it just for that
+            if (!on && Process.GetProcessesByName("Xifez").Length == 0) return;
+            try { Process.Start(new ProcessStartInfo(Zeiten.XifezExe, on ? "--wach" : "--frei") { UseShellExecute = false }); }
+            catch (Exception ex) { App.Log("xifez", ex); }
+        }
+    }
+
     class NetworkPopup : Form
     {
         public bool Changed;
@@ -2287,6 +2336,7 @@ namespace Loaleo
 
             ReadTasks();
             ApplyTheme();
+            Settings.Set("opened", (Settings.Int("opened", 0) + 1).ToString());
             ShowView("main");
             AttachRunningJob();
 
@@ -2296,10 +2346,39 @@ namespace Loaleo
                 // follows Ctrl+Alt+M / Wi-Fi rules while the window is open
                 bool? m = Sound.Muted;
                 if (m != lastMute) { lastMute = m; UpdateFocusRow(); }
+                // colour chosen in Xifez
+                if (Theme.TakeShared()) { ApplyTheme(); Rebuild(); }
             };
             timer.Start();
 
             CheckForUpdateInBackground();
+        }
+
+        // --- pictures of every page (automatic test) ----------------------------------
+        public void Pictures(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-5000, -5000);
+            ShowInTaskbar = false;
+            Show();
+            Application.DoEvents();
+            foreach (string look in new[] { "salbei", "graphit", "weiss" })
+            {
+                Theme.Use(look);
+                ApplyTheme();
+                foreach (string v in new[] { "main", "settings", "rules", "times", "calendar", "auto" })
+                {
+                    ShowView(v);
+                    Application.DoEvents();
+                    using (var b = new Bitmap(Width, Height))
+                    {
+                        DrawToBitmap(b, new Rectangle(0, 0, Width, Height));
+                        b.Save(Path.Combine(dir, look + "-" + v + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+            }
+            Close();
         }
 
         // --- position ------------------------------------------------------------
@@ -2656,6 +2735,22 @@ namespace Loaleo
                 delegate { ShowMessage(null); ShowView("times"); });
             AddRow(L.T("set.auto"), null, null, delegate { ShowMessage(null); ShowView("auto"); });
             AddRow(L.T("set.lang"), null, L.Code == "en" ? "English" : "Deutsch", delegate { ToggleLanguage(); });
+            if (File.Exists(Zeiten.XifezExe))
+            {
+                Row x = null;
+                x = AddRow(L.T("set.xifez"), null, null, delegate { Settings.Set("xifez", Partner.On ? "0" : "1"); x.Seg = Partner.On ? 1 : 0; x.Invalidate(); });
+                x.Seg = Partner.On ? 1 : 0;
+            }
+            else if (Settings.Int("opened", 0) <= 5)
+            {
+                // the first few times only: a quiet hint at the other app
+                var ad = new Row();
+                ad.Plain = true;
+                ad.Title = L.T("set.xifez.ad");
+                ad.Click += delegate { try { Process.Start(new ProcessStartInfo("https://github.com/loaxleo/Xifez#readme") { UseShellExecute = true }); } catch { } };
+                y += Theme.S(10);
+                Add(ad, Theme.S(26), 0);
+            }
             y += Theme.S(6);
             AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("main"); });
         }
@@ -3003,6 +3098,7 @@ namespace Loaleo
         void ToggleFocus()
         {
             bool? r = Sound.Toggle();
+            if (r != null) Partner.Focus(r.Value);
             lastMute = r;
             UpdateFocusRow();
             if (r != null) ShowMessage(null);
@@ -3752,6 +3848,7 @@ namespace Loaleo
             if (mode == "--toggle")
             {
                 bool? r = Sound.Toggle();
+                if (r != null) Partner.Focus(r.Value);
                 string text = r == null ? L.T("focus.nodevice") : L.T(r == true ? "main.on" : "main.off");
                 Application.Run(new Notice(text, null, 1400, null));
                 return 0;
@@ -3785,6 +3882,27 @@ namespace Loaleo
                 string err = args.Length > 1 ? Zeiten.Connect(args[1]) : "nolink";
                 if (err != null) App.Log("calendar " + err, new Exception(Zeiten.LastError));
                 return err == null ? 0 : 1;
+            }
+
+            // --fokus on|off: from Xifez ("Etsik-Fokus mitschalten"); off only undoes what Xifez turned on
+            if (mode == "--fokus")
+            {
+                string mark = App.InState("fokus-xifez");
+                try
+                {
+                    bool? m = Sound.Muted;
+                    if (args.Length > 1 && args[1] == "on") { if (m == false) { Sound.SetMuted(true); Directory.CreateDirectory(App.StateDir); File.WriteAllText(mark, "1"); } }
+                    else if (File.Exists(mark)) { if (m == true) Sound.SetMuted(false); File.Delete(mark); }
+                    return 0;
+                }
+                catch (Exception ex) { App.Log("fokus", ex); return 1; }
+            }
+
+            // --bilder <folder>: a picture of every page in three looks (automatic test on GitHub)
+            if (mode == "--bilder" && args.Length > 1)
+            {
+                using (var f = new MainForm()) f.Pictures(args[1]);
+                return 0;
             }
 
             if (mode == "--check-update")

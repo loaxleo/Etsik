@@ -25,7 +25,8 @@ A small, quiet helper for Windows laptops and PCs. <i>Etsik is "Kiste" (German f
 | **Zeiten** | Stundenplan oder Arbeitszeiten: Woche zum Ziehen oder Kalender verbinden (Google, Apple, Outlook, per Abo-Link, ohne Konto). Gilt automatisch auch für [Xifez](https://github.com/loaxleo/Xifez). |
 | **Akku** | Zustand, Ladezyklen und Kapazität im Verlauf (Klick auf die Prozentzahl oben). |
 | **Autostart** | Programme, die mit Windows starten, ein- und ausschalten. |
-| **Farben** | Weiss, Graphit und fünf sanfte Farbtöne; Deutsch und Englisch. |
+| **Farben** | Weiss, Graphit und fünf sanfte Farbtöne; Deutsch und Englisch. Mit Xifez: gleiche Farbe in beiden Apps. |
+| **Mit Xifez** | Auf Wunsch weckt der Fokusmodus auch [Xifez](https://github.com/loaxleo/Xifez) (Schalter unter «Mehr»). |
 
 Alles läuft lokal. Es werden keine Daten verschickt. Die Update-Prüfung fragt GitHub nach der neuesten Version (abschaltbar), ein verbundener Kalender wird etwa stündlich abgerufen.
 
