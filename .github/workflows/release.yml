@@ -107,7 +107,8 @@ jobs:
           Start-Process $exe '--zeiten' -Wait
           Start-Sleep 15
           if (-not (Test-Path (Join-Path $state 'rule-state\mute.txt'))) { Get-Content (Join-Path $state 'error.log') -ErrorAction SilentlyContinue; Write-Host 'no audio device on the runner: rule not applied (ok)' }
-          if (Select-String -Path (Join-Path $state 'error.log') -Pattern 'background|zeiten' -Quiet -ErrorAction SilentlyContinue) { Get-Content (Join-Path $state 'error.log'); throw 'error in my times' }
+          $log = Join-Path $state 'error.log'
+          if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'background|zeiten' -Quiet)) { Get-Content $log; throw 'error in my times' }
 
       - name: Uninstall
         shell: powershell
