@@ -50,7 +50,7 @@ $Exe         = Join-Path $InstallDir 'etsik.exe'
 $CleanupTask = 'Etsik - Cleanup'
 $UpdateTask  = 'Etsik - App updates'
 $PsExe       = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
-$AppFiles    = 'App.cs', 'Background.ps1', 'Check.ps1', 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Admin.ps1',
+$AppFiles    = 'App.cs', 'Zeiten.cs', 'Background.ps1', 'Check.ps1', 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Admin.ps1',
                'Setup.ps1', 'Lang.ps1', 'etsik.ico', 'lang\de.txt', 'lang\en.txt'
 
 try { $Host.UI.RawUI.WindowTitle = "$AppName - Setup" } catch { }
@@ -106,7 +106,9 @@ function Build-App {
     }
     Remove-Item -LiteralPath $Exe -Force -ErrorAction SilentlyContinue
     $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
-    $result = $provider.CompileAssemblyFromSource($cp, (Get-Content -LiteralPath (Join-Path $InstallDir 'App.cs') -Raw -Encoding UTF8))
+    # Zeiten.cs is the same file as in Xifez: times shared by both apps
+    $sources = [string[]]@('App.cs', 'Zeiten.cs' | ForEach-Object { Get-Content -LiteralPath (Join-Path $InstallDir $_) -Raw -Encoding UTF8 })
+    $result = $provider.CompileAssemblyFromSource($cp, $sources)
     $errors = @($result.Errors | Where-Object { -not $_.IsWarning })
     if ($errors.Count -gt 0) { throw ("{0} (line {1})" -f $errors[0].ErrorText, $errors[0].Line) }
 }
@@ -236,6 +238,10 @@ if ($Uninstall) {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     } else {
         Remove-Item -LiteralPath $StateDir -Recurse -Force -ErrorAction SilentlyContinue
+        # times shared with Xifez: only gone if Xifez is not installed
+        if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Xifez\Xifez.exe'))) {
+            Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'loaleo\zeiten.ini') -Force -ErrorAction SilentlyContinue
+        }
     }
     Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $InstallDir) { [void](Show-Box (T 'setup.removed.folderfail' $InstallDir) 'OK' 'Warning') }

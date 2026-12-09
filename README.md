@@ -21,12 +21,13 @@ A small, quiet helper for Windows laptops and PCs. <i>Etsik is "Kiste" (German f
 | **PC-Check** | Zeigt nur, was zu tun ist (C: aufräumen, App-Updates, Virenschutz, Autostart, Windows Update), und **«Alles erledigen»** macht es der Reihe nach. |
 | **C: aufräumen** | Temp-Dateien, Caches, Papierkorb, Windows-Datenträgerbereinigung, WinSxS. Automatisch, der Fortschritt läuft am Knopf mit. Persönliche Dateien und Downloads bleiben unberührt. |
 | **App-Updates** | Alle Programme über winget aktualisieren. Optional still, ohne Admin-Abfrage pro App. |
-| **WLAN-Regeln** | Pro WLAN: Ton stumm, Lautstärke 25 %, Energiesparmodus, Bluetooth aus oder an. Wird beim Trennen rückgängig gemacht. |
+| **WLAN-Regeln** | Pro WLAN: Ton stumm, Lautstärke 25 %, Energiesparmodus, Bluetooth aus oder an. Wird beim Trennen rückgängig gemacht. Statt eines WLANs geht auch «Meine Zeiten». |
+| **Zeiten** | Stundenplan oder Arbeitszeiten: Woche zum Ziehen oder Kalender verbinden (Google, Apple, Outlook, per Abo-Link, ohne Konto). Gilt automatisch auch für [Xifez](https://github.com/loaxleo/Xifez). |
 | **Akku** | Zustand, Ladezyklen und Kapazität im Verlauf (Klick auf die Prozentzahl oben). |
 | **Autostart** | Programme, die mit Windows starten, ein- und ausschalten. |
 | **Farben** | Weiss, Graphit und fünf sanfte Farbtöne; Deutsch und Englisch. |
 
-Alles läuft lokal. Es werden keine Daten verschickt. Einzig die Update-Prüfung fragt GitHub nach der neuesten Version (abschaltbar).
+Alles läuft lokal. Es werden keine Daten verschickt. Die Update-Prüfung fragt GitHub nach der neuesten Version (abschaltbar), ein verbundener Kalender wird etwa stündlich abgerufen.
 
 ### Installieren
 
@@ -73,7 +74,8 @@ Ist eine neue Version da, steht oben rechts «… installieren». Ein Klick gen�
 | **PC check** | Shows only what needs doing (clean up C:, app updates, antivirus, startup apps, Windows Update), and **"Do it all"** does it one after another. |
 | **Clean up C:** | Temp files, caches, recycle bin, Windows Disk Cleanup, WinSxS. Automatic, progress shows on the knob. Personal files and Downloads are never touched. |
 | **App updates** | Update all programs via winget. Optionally silent, without an admin prompt per app. |
-| **Wi-Fi rules** | Per network: mute, volume 25 %, battery saver, Bluetooth off or on. Undone when you leave. |
+| **Wi-Fi rules** | Per network: mute, volume 25 %, battery saver, Bluetooth off or on. Undone when you leave. Instead of a network, "My times" works too. |
+| **Times** | Timetable or working hours: a week to drag, or connect a calendar (Google, Apple, Outlook via subscription link, no account). Shared automatically with [Xifez](https://github.com/loaxleo/Xifez). |
 | **Battery** | Health, charge cycles and capacity over time (click the percentage at the top). |
 | **Startup apps** | Turn programs that start with Windows on and off. |
 | **Colours** | White, graphite and five soft tints; German and English. |
@@ -121,6 +123,7 @@ When a new version is out, "Install …" appears at the top right. One click; se
 |---|---|
 | `%LOCALAPPDATA%\Programs\Etsik` | the app (`etsik.exe`) and its scripts |
 | `%LOCALAPPDATA%\Etsik` | settings, Wi-Fi rules, battery history, error log – kept on updates |
+| `%LOCALAPPDATA%\loaleo\zeiten.ini` | times shared with Xifez (week, calendar link, calendar days); `src/Zeiten.cs` is the same file in both repos |
 | `%ProgramData%\Etsik` | only with the reminder or silent updates: admin-only folder with what those tasks run, plus logs |
 | Task Scheduler | `Etsik - …` tasks, only for features you turn on |
 

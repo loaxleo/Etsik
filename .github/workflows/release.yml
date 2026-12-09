@@ -94,6 +94,20 @@ jobs:
           $c = Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$app\Check.ps1`" -Progress `"$prog`"" -Wait -PassThru
           Get-Content $prog
           if (-not (Select-String -Path $prog -Pattern '^DONE' -Quiet)) { throw 'PC check did not finish' }
+          # times shared with Xifez: a rule on "my times" adds a half-hourly trigger and runs it
+          $times = Join-Path $env:LOCALAPPDATA 'loaleo'
+          New-Item -ItemType Directory $times -Force | Out-Null
+          $all = '1' * 48
+          (0..6 | ForEach-Object { "woche$_=$all" }) | Set-Content (Join-Path $times 'zeiten.ini')
+          "mute`t@zeiten" | Set-Content (Join-Path $state 'wifi-rules.txt')
+          Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$app\Background.ps1`" -Sync" -Wait
+          $t = Get-ScheduledTask -TaskName 'Etsik - Wi-Fi rules' -ErrorAction SilentlyContinue
+          if (-not $t) { throw 'no task for my times' }
+          if (@($t.Triggers).Count -ne 3 -or $t.Actions[0].Arguments -ne '--zeiten') { throw 'my times not scheduled' }
+          Start-Process $exe '--zeiten' -Wait
+          Start-Sleep 15
+          if (-not (Test-Path (Join-Path $state 'rule-state\mute.txt'))) { Get-Content (Join-Path $state 'error.log') -ErrorAction SilentlyContinue; Write-Host 'no audio device on the runner: rule not applied (ok)' }
+          if (Select-String -Path (Join-Path $state 'error.log') -Pattern 'background|zeiten' -Quiet -ErrorAction SilentlyContinue) { Get-Content (Join-Path $state 'error.log'); throw 'error in my times' }
 
       - name: Uninstall
         shell: powershell
@@ -108,6 +122,7 @@ jobs:
           if (Test-Path $app) { throw 'program folder still there' }
           if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Etsik') { throw 'still listed under Apps' }
           if (Get-ScheduledTask -TaskName 'Etsik*' -ErrorAction SilentlyContinue) { throw 'tasks left behind' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'loaleo\zeiten.ini')) { throw 'shared times left behind' }
 
       - uses: actions/upload-artifact@v4
         with:

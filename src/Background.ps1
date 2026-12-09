@@ -19,6 +19,8 @@ $RulesTask    = 'Etsik - Wi-Fi rules'
 $CheckTask    = 'Etsik - Update check'
 $OldTasks     = @('loaleo PC Tool - Campus Wi-Fi', 'loaleo PC Tool - Wi-Fi rules', 'loaleo PC Tool - Update check')   # older versions and names
 $RuleKeys     = @('mute', 'volume', 'saver', 'btoff', 'bton')
+$TimesToken   = '@zeiten'                                                   # "My times" instead of a Wi-Fi
+$TimesFile    = Join-Path $env:LOCALAPPDATA 'loaleo\zeiten.ini'             # shared with Xifez (Zeiten.cs)
 New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
 
 function Write-ErrorLog([string]$Where, $Err) {
@@ -43,6 +45,27 @@ function Get-Rules {
         }
     }
     return $rules
+}
+
+# Is it one of "my times" right now? Calendar day first, otherwise the week (48 half hours per day)
+function Test-InTimes {
+    $d = @{}
+    foreach ($l in (Get-Content -LiteralPath $TimesFile -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+        $i = $l.IndexOf('=')
+        if ($i -gt 0 -and -not $l.StartsWith('#')) { $d[$l.Substring(0, $i).Trim()] = $l.Substring($i + 1).Trim() }
+    }
+    $now = Get-Date
+    $s = $null
+    if ($d['kalender']) { $s = $d['tag-' + $now.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)] }
+    if (-not $s) { $s = $d['woche' + (([int]$now.DayOfWeek + 6) % 7)] }
+    if (-not $s -or $s.Length -ne 48) { return $false }
+    return $s[[int][math]::Floor(($now.Hour * 60 + $now.Minute) / 30)] -eq '1'
+}
+
+function Test-TimesUsed {
+    $r = Get-Rules
+    foreach ($k in $RuleKeys) { if (@($r[$k]) -contains $TimesToken) { return $true } }
+    return $false
 }
 
 function Test-RulesActive {
@@ -175,6 +198,7 @@ function Invoke-Rules {
     New-Item -ItemType Directory -Path $RuleStateDir -Force | Out-Null
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $applied = @(); $undone = @()
+    if (Test-InTimes) { $names += $TimesToken }
     Initialize-Audio
 
     foreach ($key in $RuleKeys) {
@@ -261,9 +285,18 @@ function Invoke-Sync {
         $tNet.Subscription = '<QueryList><Query Id="0" Path="Microsoft-Windows-NetworkProfile/Operational"><Select Path="Microsoft-Windows-NetworkProfile/Operational">*[System[(EventID=10000 or EventID=10001)]]</Select></Query></QueryList>'
         $tLogon = New-ScheduledTaskTrigger -AtLogOn -User $user
         $tLogon.Delay = 'PT30S'
+        $triggers = @($tNet, $tLogon)
+        $action = '--run Background.ps1 -Apply'
+        if (Test-TimesUsed) {
+            # "My times": every half hour (times come in half hours), fetching the calendar when due
+            $tTimes = New-ScheduledTaskTrigger -Daily -At '00:00'
+            $tTimes.Repetition = (New-ScheduledTaskTrigger -Once -At '00:00' -RepetitionInterval (New-TimeSpan -Minutes 30) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+            $triggers += $tTimes
+            $action = '--zeiten'
+        }
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
-        Register-ScheduledTask -TaskName $RulesTask -Action (New-HiddenAction '--run Background.ps1 -Apply') `
-            -Trigger @($tNet, $tLogon) -Principal $principal -Settings $settings -Force | Out-Null
+        Register-ScheduledTask -TaskName $RulesTask -Action (New-HiddenAction $action) `
+            -Trigger $triggers -Principal $principal -Settings $settings -Force | Out-Null
     }
 
     # Update check: once a day (also catches up after the PC was off)

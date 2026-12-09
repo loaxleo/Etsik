@@ -17,11 +17,12 @@ using System.Threading;
 using System.Windows.Forms;
 using System.Xml;
 using Microsoft.Win32;
+using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("7.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.1.0.0")]
 
 namespace Loaleo
 {
@@ -30,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.0.1";
+        public const string Version = "7.1.0";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -304,6 +305,14 @@ namespace Loaleo
     static class Rules
     {
         public static readonly string[] Keys = { "mute", "volume", "saver", "btoff", "bton" };
+        public const string Times = "@zeiten";       // statt eines WLANs: waehrend der Zeiten (geteilt mit Xifez)
+
+        public static string Show(List<string> list)
+        {
+            var names = new List<string>();
+            foreach (string n in list) names.Add(n == Times ? L.T("rules.times") : n);
+            return string.Join(", ", names.ToArray());
+        }
         static string FilePath { get { return App.InState("wifi-rules.txt"); } }
 
         public static Dictionary<string, List<string>> Load()
@@ -1996,6 +2005,124 @@ namespace Loaleo
     // ==========================================================================
     // Network dropdown (checkboxes, only known networks)
     // ==========================================================================
+    // ==========================================================================
+    // Week to drag, like in Xifez: across = time of day (from 6:00), down = Mon..Sun.
+    // Starting on an empty slot paints, starting on a filled one erases.
+    // With a calendar: this week as it is in the calendar, only to look at.
+    // ==========================================================================
+    class WeekGrid : Control
+    {
+        public bool ReadOnly;
+        const int First = 12;                   // 06:00
+        Point from = new Point(-1, 0), to;      // X = half hour, Y = day
+        bool paint;
+
+        static int Head { get { return Theme.S(18); } }
+        static int RowH { get { return Theme.S(24); } }
+        public static int Needed { get { return Head + 7 * RowH; } }
+        int LabelW { get { return Theme.S(38); } }
+
+        public WeekGrid()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        static bool[] Day(int d, bool readOnly)
+        {
+            DateTime monday = DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek + 6) % 7));
+            bool[] s = readOnly ? Zeiten.On(monday.AddDays(d)) : Zeiten.Week(d);
+            return s ?? new bool[48];
+        }
+
+        RectangleF Area { get { return new RectangleF(LabelW, Head, Width - LabelW - Theme.S(14), 7 * RowH); } }
+
+        Point Slot(Point q)
+        {
+            RectangleF r = Area;
+            int x = First + (int)Math.Floor((q.X - r.X) / r.Width * (48 - First)), d = (int)Math.Floor((q.Y - r.Y) / RowH);
+            return new Point(Math.Max(First, Math.Min(47, x)), Math.Max(0, Math.Min(6, d)));
+        }
+
+        bool Dragged(int d, int i)
+        {
+            return from.X >= 0 && d >= Math.Min(from.Y, to.Y) && d <= Math.Max(from.Y, to.Y) && i >= Math.Min(from.X, to.X) && i <= Math.Max(from.X, to.X);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (!ReadOnly && e.Button == MouseButtons.Left && Area.Contains(e.Location))
+            {
+                from = to = Slot(e.Location);
+                paint = !Day(from.Y, false)[from.X];
+                Capture = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            Cursor = !ReadOnly && Area.Contains(e.Location) ? Cursors.Cross : Cursors.Default;
+            if (from.X >= 0) { Point q = Slot(e.Location); if (q != to) { to = q; Invalidate(); } }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (from.X >= 0)
+            {
+                try
+                {
+                    for (int d = Math.Min(from.Y, to.Y); d <= Math.Max(from.Y, to.Y); d++)
+                    {
+                        bool[] s = Day(d, false);
+                        for (int i = Math.Min(from.X, to.X); i <= Math.Max(from.X, to.X); i++) s[i] = paint;
+                        Zeiten.SetWeek(d, s);
+                    }
+                }
+                catch (Exception ex) { App.Log("times", ex); }
+                from.X = -1;
+                Capture = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : p.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            RectangleF r = Area;
+            float c = r.Width / (48 - First);
+            for (int h = 6; h <= 24; h += 3)
+                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - Theme.S(15), 0, Theme.S(30), Head), p.Muted, Theme.Center);
+            string[] names = L.T("times.days").Split(',');
+            int today = ((int)DateTime.Today.DayOfWeek + 6) % 7;
+            Color track = Theme.Mix(p.Bg, p.LedOff, 0.6f);
+            for (int d = 0; d < 7; d++)
+            {
+                float y = r.Y + d * RowH;
+                TextRenderer.DrawText(g, d < names.Length ? names[d] : "", d == today ? Theme.Bold : Theme.Normal,
+                    new Rectangle(Theme.S(14), (int)y, LabelW - Theme.S(14), RowH), d == today ? p.Text : p.Muted, Theme.Left);
+                var row = new RectangleF(r.X, y + Theme.S(4), r.Width, RowH - Theme.S(8));
+                using (GraphicsPath q = Theme.Round(row, Theme.S(5))) using (var b = new SolidBrush(track)) g.FillPath(b, q);
+                bool[] s = Day(d, ReadOnly);
+                for (int i = First; i < 48; i++)
+                {
+                    if (!(Dragged(d, i) ? paint : s[i])) continue;
+                    int end = i;
+                    while (end + 1 < 48 && (Dragged(d, end + 1) ? paint : s[end + 1])) end++;
+                    using (GraphicsPath q = Theme.Round(new RectangleF(r.X + (i - First) * c + 0.5f, row.Y, (end - i + 1) * c - 1, row.Height), Theme.S(5)))
+                    using (var b = new SolidBrush(Theme.Led)) g.FillPath(b, q);
+                    i = end;
+                }
+            }
+        }
+    }
+
     class NetworkPopup : Form
     {
         public bool Changed;
@@ -2024,22 +2151,15 @@ namespace Loaleo
             var selected = rules[key];
             var all = Rules.KnownNetworks();
             foreach (string n in selected) if (!all.Contains(n)) all.Add(n);   // so it can still be removed
+            all.Remove(Rules.Times);
+            all.Insert(0, Rules.Times);                                        // "Meine Zeiten" immer zuoberst
             int rowH = Theme.S(28), w = below.Width;
             int y = Theme.S(6);
 
-            if (all.Count == 0)
-            {
-                var t = new TextLine();
-                t.Wrap = true;
-                t.LeftText = L.T("rules.none");
-                t.SetBounds(Theme.S(10), y, w - Theme.S(22), t.NeededHeight(w - Theme.S(22)));
-                panel.Controls.Add(t);
-                y += t.Height;
-            }
             foreach (string n in all)
             {
                 var c = new CheckRow();
-                c.Text = n;
+                c.Text = n == Rules.Times ? L.T("rules.times") : n;
                 c.Checked = selected.Contains(n);
                 c.SetBounds(Theme.S(8), y, w - Theme.S(18) - (all.Count > 7 ? SystemInformation.VerticalScrollBarWidth : 0), rowH);
                 string name = n;
@@ -2054,6 +2174,15 @@ namespace Loaleo
                 };
                 panel.Controls.Add(c);
                 y += rowH;
+            }
+            if (all.Count == 1)   // only "my times", no Wi-Fi known yet
+            {
+                var t = new TextLine();
+                t.Wrap = true;
+                t.LeftText = L.T("rules.none");
+                t.SetBounds(Theme.S(10), y, w - Theme.S(22), t.NeededHeight(w - Theme.S(22)));
+                panel.Controls.Add(t);
+                y += t.Height;
             }
             int h = Math.Min(y + Theme.S(8), Theme.S(230)) + 2;
             Bounds = new Rectangle(below.X, below.Bottom - 1, w, h);
@@ -2412,6 +2541,8 @@ namespace Loaleo
                 case "settings": BuildSettings(); break;
                 case "auto": BuildAutomation(); break;
                 case "rules": BuildRules(); break;
+                case "times": BuildTimes(); break;
+                case "calendar": BuildCalendar(); break;
                 case "winget": BuildWinget(); break;
                 case "battery": BuildBattery(); break;
                 case "startup": BuildStartup(); break;
@@ -2521,6 +2652,8 @@ namespace Loaleo
             int n = Rules.ActiveCount();
             AddRow(L.T("set.rules"), null, n > 0 ? L.F("set.rules.active", n) : L.T("set.off"),
                 delegate { ShowMessage(null); ShowView("rules"); });
+            AddRow(L.T("set.times"), null, Zeiten.Calendar != null ? CalendarName() : Zeiten.HasWeek ? null : L.T("set.off"),
+                delegate { ShowMessage(null); ShowView("times"); });
             AddRow(L.T("set.auto"), null, null, delegate { ShowMessage(null); ShowView("auto"); });
             AddRow(L.T("set.lang"), null, L.Code == "en" ? "English" : "Deutsch", delegate { ToggleLanguage(); });
             y += Theme.S(6);
@@ -2758,11 +2891,113 @@ namespace Loaleo
                 string k = key;
                 var list = rules[k];
                 Row r = null;
-                r = AddRow(L.T("rule." + k), list.Count > 0 ? string.Join(", ", list.ToArray()) : null,
+                r = AddRow(L.T("rule." + k), list.Count > 0 ? Rules.Show(list) : null,
                     L.T("rules.choose"), delegate { OpenNetworks(k, r); });
             }
             y += Theme.S(6);
             AddRow(L.T("back"), null, null, delegate { ShowView("settings"); });
+        }
+
+        // --- times (shared with Xifez, see Zeiten.cs) ------------------------------------------
+        static string CalendarName()
+        {
+            string n = Zeiten.CalendarName;
+            return n == "Kalender" ? L.T("times.calendar") : L.F("cal.name", n);
+        }
+
+        void BuildTimes()
+        {
+            AddCaption(L.T("caption.times"));
+            Zeiten.RefreshSoon();
+            bool linked = Zeiten.Calendar != null;
+            var grid = new WeekGrid();
+            grid.ReadOnly = linked;
+            Add(grid, WeekGrid.Needed, Theme.S(4));
+            AddNote(linked ? L.F("times.from", CalendarName()) : L.T("times.drag"), Theme.S(8));
+            AddRow(L.T("times.calendar"), null, linked ? CalendarName() : L.T("times.connect"), delegate { ShowMessage(null); ShowView("calendar"); });
+            AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("settings"); });
+        }
+
+        void BuildCalendar()
+        {
+            AddCaption(L.T("caption.calendar"));
+            if (Zeiten.Calendar != null)
+            {
+                DateTime? f = Zeiten.Fetched;
+                string when = f == null ? L.T("cal.never") : L.F("cal.fetched", f.Value.Date == DateTime.Today ? L.F("cal.today", f.Value.ToString("HH:mm")) : f.Value.ToString("dd.MM. HH:mm"));
+                AddLine(L.F("cal.linked", CalendarName()), null, Theme.S(2));
+                AddNote(when + " · " + L.T("cal.auto"), Theme.S(10));
+                AddRow(L.T("cal.refresh"), null, null, delegate { Connect(Zeiten.Calendar); });
+                AddRow(L.T("cal.unlink"), null, null, delegate { Zeiten.Disconnect(); ShowView("times"); });
+            }
+            else
+            {
+                AddNote(L.T("cal.intro"), Theme.S(8));
+                foreach (string k in new[] { "cal.google", "cal.apple", "cal.outlook", "cal.own" })
+                {
+                    var t = new TextLine();
+                    t.Wrap = true;
+                    t.Muted = true;
+                    t.LeftText = L.T(k);
+                    Add(t, t.NeededHeight(body.ClientSize.Width), Theme.S(4));
+                }
+                y += Theme.S(6);
+                var paste = AddRow(L.T("cal.paste"), null, null, delegate
+                {
+                    string text = null;
+                    try { text = Clipboard.GetText(); } catch { }
+                    Connect(text);
+                });
+                paste.Filled = true;
+                // rarely needed: a week from a table, so only small
+                var table = new Row();
+                table.Plain = true;
+                table.Title = L.T("cal.table");
+                table.Click += delegate { ImportTable(); };
+                Add(table, Theme.S(26), 0);
+            }
+            AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("times"); });
+        }
+
+        bool connecting;
+        void Connect(string text)
+        {
+            if (connecting) return;
+            if (Zeiten.CleanLink(text) == null) { ShowMessage(L.T("cal.nolink")); return; }
+            connecting = true;
+            ShowMessage(L.T("cal.connecting"));
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err;
+                try { err = Zeiten.Connect(text); } catch (Exception ex) { App.Log("calendar", ex); err = "?"; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        connecting = false;
+                        string msg = err == null ? L.F("cal.done", CalendarName())
+                                   : err == "Kein Link kopiert" ? L.T("cal.nolink")
+                                   : err == "Das ist kein Kalender-Link" ? L.T("cal.bad") : L.T("cal.unreachable");
+                        ShowMessage(msg);
+                        if (err == null) { SyncBackground(); ShowView("times"); }
+                    });
+                }
+                catch { }
+            });
+        }
+
+        void ImportTable()
+        {
+            using (var d = new OpenFileDialog())
+            {
+                d.Filter = L.T("table.filter") + " (*.xlsx;*.csv;*.txt)|*.xlsx;*.csv;*.txt";
+                d.Title = L.T("table.title");
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                int n = 0;
+                try { n = Zeiten.Import(d.FileName); } catch (Exception ex) { App.Log("table", ex); }
+                ShowMessage(n > 0 ? L.F("table.done", n) : L.T("table.none"));
+                if (n > 0) { SyncBackground(); ShowView("times"); }
+            }
         }
 
         // --- actions ------------------------------------------------------------------------
@@ -3458,7 +3693,11 @@ namespace Loaleo
                     else if (key == "0" || key == "esc") { ShowMessage(null); ShowView("auto"); }
                     else handled = false;
                     break;
-                default:   // rules, auto
+                case "calendar":
+                    if (key == "0" || key == "esc") { ShowMessage(null); ShowView("times"); }
+                    else handled = false;
+                    break;
+                default:   // rules, auto, times
                     if (key == "0" || key == "esc") { ShowMessage(null); ShowView("settings"); }
                     else handled = false;
                     break;
@@ -3531,6 +3770,14 @@ namespace Loaleo
             {
                 try { Hotkey.Set(args.Length > 1 && args[1] == "on"); return 0; }
                 catch (Exception ex) { App.Log("hotkey", ex); return 1; }
+            }
+
+            // --zeiten: background task every half hour while a Wi-Fi rule uses "my times":
+            // fetch the calendar if it is due, then apply the rules
+            if (mode == "--zeiten")
+            {
+                try { Zeiten.Refresh(false); } catch (Exception ex) { App.Log("zeiten", ex); }
+                try { App.RunHidden("Background.ps1", "-Apply"); return 0; } catch { return 1; }
             }
 
             if (mode == "--check-update")
