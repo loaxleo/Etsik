@@ -37,7 +37,7 @@ if ((Test-Path -LiteralPath $Legacy.State) -and -not (Test-Path -LiteralPath $Ne
 . (Join-Path $SourceDir 'Lang.ps1')
 
 $AppName     = 'Etsik'
-$AppVersion  = '7.0.1'
+$AppVersion  = [regex]::Match((Get-Content -LiteralPath (Join-Path $SourceDir 'App.cs') -Raw -ErrorAction SilentlyContinue), 'const string Version = "([0-9.]+)"').Groups[1].Value
 $InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $StateDir    = Join-Path $env:LOCALAPPDATA $AppName
 $SecureDir   = Join-Path $env:ProgramData $AppName
@@ -335,13 +335,35 @@ if ($wantHotkey) {
 & $PsExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'Background.ps1') -Sync -Apply
 Write-Step (T 'setup.s.background')
 
-# --- Admin part: one prompt for everything -----------------------------------------------
+# --- Admin part: one prompt for everything, and only when something there really changes ---------
+# The elevated tasks only run "etsik.exe --run <script>" from the admin-only folder. If those scripts and
+# their texts are the same, nothing needs admin rights - so an update asks nothing (like Xifez).
+function Test-SecureCurrent {
+    if (-not (Test-Path -LiteralPath (Join-Path $SecureDir 'etsik.exe'))) { return $false }
+    foreach ($f in 'Clean-CDrive.ps1', 'Update-Apps.ps1', 'Lang.ps1') {
+        $a = Join-Path $SecureDir $f
+        if (-not (Test-Path -LiteralPath $a)) { return $false }
+        if ((Get-FileHash -LiteralPath $a).Hash -ne (Get-FileHash -LiteralPath (Join-Path $InstallDir $f)).Hash) { return $false }
+    }
+    foreach ($f in 'lang\de.txt', 'lang\en.txt') {
+        # only the texts of cleanup and app updates count
+        $old = @(Get-Content -LiteralPath (Join-Path $SecureDir $f) -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(cl|key|upd)\.' })
+        $new = @(Get-Content -LiteralPath (Join-Path $InstallDir $f) -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(cl|key|upd)\.' })
+        if ($new.Count -eq 0 -or ($old -join "`n") -ne ($new -join "`n")) { return $false }
+    }
+    return $true
+}
+$current = Test-SecureCurrent
+$updatesOk = $false
+try { $updatesOk = (Get-ScheduledTask -TaskName $UpdateTask -ErrorAction Stop).Actions[0].Arguments -eq '--run Update-Apps.ps1' } catch { }
 $actions = @()
 if ($legacyAdmin) { $actions += 'remove-legacy' }   # first: old tasks out, date of the last cleanup over
-if ($wantSchedule) { $actions += 'install-cleanup' } elseif (Test-TaskExists $CleanupTask) { $actions += 'remove-cleanup' }
-if ($wantUpdates)  { $actions += 'install-updates' } elseif (Test-TaskExists $UpdateTask)  { $actions += 'remove-updates' }
-if ((Test-Path -LiteralPath $SecureDir) -and -not ($wantSchedule -or $wantUpdates)) { $actions += 'refresh' }
-if ($actions.Count -gt 0) { [void](Invoke-Admin ($actions -join ',')) }   # only when such a feature is already on
+if ($wantSchedule) { if (-not ($current -and (Test-TaskExists $CleanupTask))) { $actions += 'install-cleanup' } }
+elseif (Test-TaskExists $CleanupTask) { $actions += 'remove-cleanup' }
+if ($wantUpdates) { if (-not ($current -and $updatesOk)) { $actions += 'install-updates' } }
+elseif (Test-TaskExists $UpdateTask) { $actions += 'remove-updates' }
+# nothing turned on: an old admin-only folder is never run, so it is left alone (no prompt)
+if ($actions.Count -gt 0) { [void](Invoke-Admin ($actions -join ',')) }
 
 # --- Done: the app opens - that is the confirmation ---------------------------------------
 if ($Update -and $CleanupFolder -and $CleanupFolder -like "$env:TEMP*") { Remove-Later $CleanupFolder '' }

@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.1.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.1.1.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.1.0";
+        public const string Version = "7.1.1";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -2927,8 +2927,8 @@ namespace Loaleo
                 string when = f == null ? L.T("cal.never") : L.F("cal.fetched", f.Value.Date == DateTime.Today ? L.F("cal.today", f.Value.ToString("HH:mm")) : f.Value.ToString("dd.MM. HH:mm"));
                 AddLine(L.F("cal.linked", CalendarName()), null, Theme.S(2));
                 AddNote(when + " · " + L.T("cal.auto"), Theme.S(10));
-                AddRow(L.T("cal.refresh"), null, null, delegate { Connect(Zeiten.Calendar); });
-                AddRow(L.T("cal.unlink"), null, null, delegate { Zeiten.Disconnect(); ShowView("times"); });
+                AddPills(new[] { L.T("cal.refresh"), L.T("cal.unlink") },
+                         new EventHandler[] { delegate { Connect(Zeiten.Calendar); }, delegate { Zeiten.Disconnect(); ShowView("times"); } }, 0);
             }
             else
             {
@@ -2942,13 +2942,13 @@ namespace Loaleo
                     Add(t, t.NeededHeight(body.ClientSize.Width), Theme.S(4));
                 }
                 y += Theme.S(6);
-                var paste = AddRow(L.T("cal.paste"), null, null, delegate
+                // the main action as accent text, like "Alles erledigen"
+                AddPills(new[] { L.T("cal.paste") }, new EventHandler[] { delegate
                 {
                     string text = null;
                     try { text = Clipboard.GetText(); } catch { }
                     Connect(text);
-                });
-                paste.Filled = true;
+                } }, 0);
                 // rarely needed: a week from a table, so only small
                 var table = new Row();
                 table.Plain = true;
