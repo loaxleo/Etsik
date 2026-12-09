@@ -299,7 +299,7 @@ set.times=Zeiten
 caption.times=ZEITEN
 caption.calendar=KALENDER
 times.days=Mo,Di,Mi,Do,Fr,Sa,So
-times.drag=Ziehen = Zeit, nochmal ziehen = frei. Gilt auch für Xifez.
+times.drag=Ziehen = Zeit, nochmal ziehen = frei
 times.from=Diese Woche aus {0}
 times.calendar=Kalender
 times.connect=Verbinden

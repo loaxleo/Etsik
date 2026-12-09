@@ -299,7 +299,7 @@ set.times=Times
 caption.times=TIMES
 caption.calendar=CALENDAR
 times.days=Mo,Tu,We,Th,Fr,Sa,Su
-times.drag=Drag = time, drag again = free. Also used by Xifez.
+times.drag=Drag = time, drag again = free
 times.from=This week from {0}
 times.calendar=Calendar
 times.connect=Connect

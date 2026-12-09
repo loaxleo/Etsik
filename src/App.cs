@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.2.1.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.2.0";
+        public const string Version = "7.2.1";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -1782,7 +1782,7 @@ namespace Loaleo
             Cursor = Cursors.Hand;
             MouseEnter += delegate { hover = true; Invalidate(); };
             MouseLeave += delegate { hover = false; Invalidate(); };
-            tips.SetToolTip(this, tip);
+            // no tooltip: like Xifez, nothing pops up on hover
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -1803,7 +1803,7 @@ namespace Loaleo
                     g.DrawLine(pen, cx - d, cy + d, cx + d, cy - d);
                     return;
                 }
-                if (Kind == "color" && !Theme.Neutral)
+                if (Kind == "color")   // always the colour you get, also on white/graphite - like Xifez
                     using (var b = new SolidBrush(Theme.All[Theme.ColorKey].ShadowDark)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
                 if (Kind == "mode")
                     using (var b = new SolidBrush(ink)) g.FillPie(b, cx - r, cy - r, 2 * r, 2 * r, 90, 180);
@@ -2049,10 +2049,11 @@ namespace Loaleo
         Point from = new Point(-1, 0), to;      // X = half hour, Y = day
         bool paint;
 
-        static int Head { get { return Theme.S(18); } }
-        static int RowH { get { return Theme.S(24); } }
+        // same measures as in Xifez: hours at 60, grid from 84, rows 28 high
+        static int Head { get { return Theme.S(28); } }
+        static int RowH { get { return Theme.S(28); } }
         public static int Needed { get { return Head + 7 * RowH; } }
-        int LabelW { get { return Theme.S(38); } }
+        int LabelW { get { return Theme.S(40); } }
 
         public WeekGrid()
         {
@@ -2067,7 +2068,7 @@ namespace Loaleo
             return s ?? new bool[48];
         }
 
-        RectangleF Area { get { return new RectangleF(LabelW, Head, Width - LabelW - Theme.S(14), 7 * RowH); } }
+        RectangleF Area { get { return new RectangleF(LabelW, Head, Width - LabelW - Theme.S(10), 7 * RowH); } }
 
         Point Slot(Point q)
         {
@@ -2130,7 +2131,7 @@ namespace Loaleo
             RectangleF r = Area;
             float c = r.Width / (48 - First);
             for (int h = 6; h <= 24; h += 3)
-                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - Theme.S(15), 0, Theme.S(30), Head), p.Muted, Theme.Center);
+                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - Theme.S(15), Theme.S(4), Theme.S(30), Theme.S(20)), p.Muted, Theme.Center);
             string[] names = L.T("times.days").Split(',');
             int today = ((int)DateTime.Today.DayOfWeek + 6) % 7;
             Color track = Theme.Mix(p.Bg, p.LedOff, 0.6f);
@@ -2138,8 +2139,9 @@ namespace Loaleo
             {
                 float y = r.Y + d * RowH;
                 TextRenderer.DrawText(g, d < names.Length ? names[d] : "", d == today ? Theme.Bold : Theme.Normal,
-                    new Rectangle(Theme.S(14), (int)y, LabelW - Theme.S(14), RowH), d == today ? p.Text : p.Muted, Theme.Left);
-                var row = new RectangleF(r.X, y + Theme.S(4), r.Width, RowH - Theme.S(8));
+                    new Rectangle(Theme.S(10), (int)y, LabelW - Theme.S(10), RowH), d == today ? p.Text : p.Muted,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                var row = new RectangleF(r.X, y + Theme.S(4), r.Width, Theme.S(20));
                 using (GraphicsPath q = Theme.Round(row, Theme.S(5))) using (var b = new SolidBrush(track)) g.FillPath(b, q);
                 bool[] s = Day(d, ReadOnly);
                 for (int i = First; i < 48; i++)
