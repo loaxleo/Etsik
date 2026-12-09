@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.1.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("7.1.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.1.2.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.1.1";
+        public const string Version = "7.1.2";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -2969,15 +2969,14 @@ namespace Loaleo
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err;
-                try { err = Zeiten.Connect(text); } catch (Exception ex) { App.Log("calendar", ex); err = "?"; }
+                try { err = Zeiten.Connect(text); } catch (Exception ex) { Zeiten.LastError = ex.Message; err = "unreadable"; }
+                if (err != null) App.Log("calendar " + err, new Exception(Zeiten.LastError));
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
                         connecting = false;
-                        string msg = err == null ? L.F("cal.done", CalendarName())
-                                   : err == "Kein Link kopiert" ? L.T("cal.nolink")
-                                   : err == "Das ist kein Kalender-Link" ? L.T("cal.bad") : L.T("cal.unreachable");
+                        string msg = err == null ? L.F("cal.done", CalendarName()) : L.T("cal.err." + err);
                         ShowMessage(msg);
                         if (err == null) { SyncBackground(); ShowView("times"); }
                     });
@@ -3778,6 +3777,14 @@ namespace Loaleo
             {
                 try { Zeiten.Refresh(false); } catch (Exception ex) { App.Log("zeiten", ex); }
                 try { App.RunHidden("Background.ps1", "-Apply"); return 0; } catch { return 1; }
+            }
+
+            // --kalender <link>: connect without the window (automatic test on GitHub); exit 0 = connected
+            if (mode == "--kalender")
+            {
+                string err = args.Length > 1 ? Zeiten.Connect(args[1]) : "nolink";
+                if (err != null) App.Log("calendar " + err, new Exception(Zeiten.LastError));
+                return err == null ? 0 : 1;
             }
 
             if (mode == "--check-update")

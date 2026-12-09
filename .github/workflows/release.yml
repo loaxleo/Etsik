@@ -109,6 +109,11 @@ jobs:
           if (-not (Test-Path (Join-Path $state 'rule-state\mute.txt'))) { Get-Content (Join-Path $state 'error.log') -ErrorAction SilentlyContinue; Write-Host 'no audio device on the runner: rule not applied (ok)' }
           $log = Join-Path $state 'error.log'
           if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'background|zeiten' -Quiet)) { Get-Content $log; throw 'error in my times' }
+          # a real Google calendar link (public holidays) connects on Windows
+          $google = 'https://calendar.google.com/calendar/ical/de.austrian%23holiday%40group.v.calendar.google.com/public/basic.ics'
+          $k = Start-Process $exe -ArgumentList '--kalender', $google -Wait -PassThru
+          if ($k.ExitCode -ne 0) { Get-Content $log -ErrorAction SilentlyContinue; throw 'Google calendar did not connect' }
+          if (-not (Select-String -Path (Join-Path $times 'zeiten.ini') -Pattern 'kalendername=Google' -Quiet)) { throw 'calendar not stored' }
 
       - name: Uninstall
         shell: powershell
