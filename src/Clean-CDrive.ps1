@@ -26,7 +26,7 @@ $AutoConfig = @{
     Caches        = $true    # Windows Update, delivery optimization, shader caches
     Browser       = $true    # browser caches (running browsers are skipped)
     Spotify       = $true    # Spotify cache (only if Spotify is closed)
-    DevCaches     = $true    # pip/npm caches
+    AppCaches     = $true    # pip, npm, VS Code C++, Arduino downloads, Bambu Studio logs, old update installers
     Cleanmgr      = $true    # Windows Disk Cleanup
     WindowsOld    = $false   # !! delete Windows.old -> no way back to the previous Windows version
     DISM          = $true    # clean up the WinSxS component store
@@ -180,6 +180,68 @@ function Remove-FolderContentsSafe {
     Write-Host ("     " + (T 'cl.removed' ('{0:N0}' -f ($bytes / 1MB)) $skipped)) -ForegroundColor DarkGray
 }
 
+function Test-ProcessRunning {
+    param([string[]]$Names)
+    return [bool](Get-Process -Name $Names -ErrorAction SilentlyContinue)
+}
+
+function Test-PlainFolder([string]$Path) {
+    # exists and is not redirected (junction/symlink) anywhere below the user profile -
+    # this script runs elevated and must not be led to another place
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
+    $p = $Path
+    while ($p -and $p.Length -gt $env:USERPROFILE.Length) {
+        $item = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        $p = Split-Path $p -Parent
+    }
+    return $true
+}
+
+function Clear-AppFolder {
+    # cache folder of one app; skipped while the app is running
+    param([string]$Path, [string]$Name, [string[]]$Processes, [int]$OlderThanDays = 0)
+    if (-not (Test-PlainFolder $Path)) { return }
+    if (Test-ProcessRunning $Processes) { Write-Host "  !! $(T 'cl.running' $Name)" -ForegroundColor DarkYellow; return }
+    Remove-FolderContentsSafe -Path $Path -Description $Name -OlderThanDays $OlderThanDays
+}
+
+function Remove-OldInstallers {
+    # Installers that apps leave behind after updating themselves, older than 7 days.
+    # An update that is still waiting to be installed is never touched.
+    $old = (Get-Date).AddDays(-7)
+    $found = @()
+
+    # Electron apps: %LOCALAPPDATA%\<app>-updater\installer.exe (waiting updates sit in "pending")
+    foreach ($d in (Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter '*-updater' -Directory -ErrorAction SilentlyContinue)) {
+        if (-not (Test-PlainFolder $d.FullName)) { continue }
+        if (Test-Path -LiteralPath (Join-Path $d.FullName 'pending\update-info.json')) { continue }
+        $found += Get-Item -LiteralPath (Join-Path $d.FullName 'installer.exe') -ErrorAction SilentlyContinue
+    }
+
+    # PowerToys: only installers that are not newer than the installed version
+    $dir = Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\Updates'
+    $exe = @("$env:LOCALAPPDATA\PowerToys\PowerToys.exe", "$env:ProgramFiles\PowerToys\PowerToys.exe") |
+           Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($exe -and (Test-PlainFolder $dir)) {
+        $vi = (Get-Item -LiteralPath $exe).VersionInfo
+        $installed = [version]('{0}.{1}.{2}.{3}' -f $vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart, $vi.FilePrivatePart)
+        foreach ($f in (Get-ChildItem -LiteralPath $dir -Filter 'powertoys*setup-*.exe' -File -ErrorAction SilentlyContinue)) {
+            if ($f.Name -notmatch '-(\d+\.\d+\.\d+)(\.\d+)?-') { continue }
+            $v = [version]($Matches[1] + $(if ($Matches[2]) { $Matches[2] } else { '.0' }))
+            if ($v -le $installed) { $found += $f }
+        }
+    }
+
+    foreach ($f in $found) {
+        if (-not $f -or $f.LastWriteTime -ge $old -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $mb = '{0:N0}' -f ($f.Length / 1MB); $skipped = 0
+        Write-Host "  -> $(T 'cl.cleaning' (T 'cl.d.installer') $f.FullName)" -ForegroundColor Gray
+        try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch { $mb = 0; $skipped = 1 }
+        Write-Host ("     " + (T 'cl.removed' $mb $skipped)) -ForegroundColor DarkGray
+    }
+}
+
 function Ask-YesNo {
     param ([string]$Question, [string]$Key)
     $y = T 'key.yes'; $n = T 'key.no'
@@ -232,11 +294,6 @@ function Stop-Cleanup {
     Send-Progress 'DONE' 'cancelled=1' "freed=$freed" "free=$now"   # "$x" always writes 1.23 (not 1,23)
     Stop-Transcript | Out-Null
     exit
-}
-
-function Test-ProcessRunning {
-    param([string[]]$Names)
-    return [bool](Get-Process -Name $Names -ErrorAction SilentlyContinue)
 }
 
 if (-not $Auto) { Clear-Host }
@@ -306,7 +363,7 @@ if (Ask-YesNo (T 'cl.p2.ask') -Key Caches) {
 }
 
 # ------------------------------------------------------------------------------
-# PHASE 2b: BROWSER, SPOTIFY & DEVELOPER CACHES
+# PHASE 2b: BROWSER, SPOTIFY & APP CACHES
 # ------------------------------------------------------------------------------
 Step 4 (T 'cl.s.browser')
 Write-Host (T 'cl.p2b') -ForegroundColor Yellow
@@ -314,7 +371,8 @@ if (Ask-YesNo (T 'cl.browser.ask') -Key Browser) {
     $chromium = @(
         @{ Name = "Edge";   Proc = "msedge"; Root = "$env:LOCALAPPDATA\Microsoft\Edge\User Data" },
         @{ Name = "Chrome"; Proc = "chrome"; Root = "$env:LOCALAPPDATA\Google\Chrome\User Data" },
-        @{ Name = "Brave";  Proc = "brave";  Root = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data" }
+        @{ Name = "Brave";  Proc = "brave";  Root = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data" },
+        @{ Name = "Vivaldi"; Proc = "vivaldi"; Root = "$env:LOCALAPPDATA\Vivaldi\User Data" }
     )
     foreach ($b in $chromium) {
         if (-not (Test-Path $b.Root)) { continue }
@@ -349,10 +407,18 @@ if (Ask-YesNo (T 'cl.spotify.ask') -Key Spotify) {
     }
 }
 
-Step 6 (T 'cl.s.dev')
-if ((Get-Command pip, npm -ErrorAction SilentlyContinue) -and (Ask-YesNo (T 'cl.dev.ask') -Key DevCaches)) {
+Step 6 (T 'cl.s.apps')
+if (Ask-YesNo (T 'cl.apps.ask') -Key AppCaches) {
     if (Get-Command pip -ErrorAction SilentlyContinue) { pip cache purge 2>$null | Out-Null; Write-Host "  -> pip cache" -ForegroundColor Gray }
     if (Get-Command npm -ErrorAction SilentlyContinue) { npm cache clean --force 2>$null | Out-Null; Write-Host "  -> npm cache" -ForegroundColor Gray }
+
+    # All of this is rebuilt or downloaded again when needed; settings, boards and projects stay
+    Clear-AppFolder "$env:LOCALAPPDATA\Microsoft\vscode-cpptools\ipch" 'VS Code C++' @('Code', 'Code - Insiders', 'VSCodium', 'cpptools')
+    foreach ($sub in 'packages', 'libraries') {
+        Clear-AppFolder "$env:LOCALAPPDATA\Arduino15\staging\$sub" 'Arduino' @('Arduino IDE', 'arduino', 'arduino-cli')
+    }
+    Clear-AppFolder "$env:APPDATA\BambuStudio\log" 'Bambu Studio' @('bambu-studio') -OlderThanDays 7
+    Remove-OldInstallers
 }
 Write-Host ""
 

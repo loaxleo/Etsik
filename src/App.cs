@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.4.0.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.3.0";
+        public const string Version = "7.4.0";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";

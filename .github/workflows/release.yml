@@ -115,6 +115,56 @@ jobs:
           if ($k.ExitCode -ne 0) { Get-Content $log -ErrorAction SilentlyContinue; throw 'Google calendar did not connect' }
           if (-not (Select-String -Path (Join-Path $times 'zeiten.ini') -Pattern 'kalendername=Google' -Quiet)) { throw 'calendar not stored' }
 
+      - name: App caches and old installers (only the new functions, with test folders)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Etsik'
+          $tokens = $null; $errors = $null
+          $ast = [Management.Automation.Language.Parser]::ParseFile("$app\Clean-CDrive.ps1", [ref]$tokens, [ref]$errors)
+          if ($errors) { $errors; throw 'Clean-CDrive.ps1 has syntax errors' }
+          . "$app\Lang.ps1"
+          $names = 'Get-ItemsNoReparse', 'Remove-FolderContentsSafe', 'Test-ProcessRunning', 'Test-PlainFolder', 'Clear-AppFolder', 'Remove-OldInstallers'
+          foreach ($n in $names) {
+            $fn = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $n }, $true)
+            if (-not $fn) { throw "missing: $n" }
+            . ([scriptblock]::Create($fn.Extent.Text))
+          }
+          $real = $env:LOCALAPPDATA
+          $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'etsik-test'
+          $L = $env:LOCALAPPDATA
+          function New-TestFile([string]$Path, [int]$Days) {
+            New-Item -ItemType File -Path $Path -Force | Out-Null
+            (Get-Item -LiteralPath $Path).LastWriteTime = (Get-Date).AddDays(-$Days)
+          }
+          New-TestFile "$L\cache\sub\a.ipch" 1
+          New-TestFile "$L\log\old.log" 9
+          New-TestFile "$L\log\new.log" 2
+          New-TestFile "$L\busy\a.txt" 9
+          New-TestFile "$L\elsewhere\keep.txt" 9
+          New-Item -ItemType Junction -Path "$L\link" -Target "$L\elsewhere" | Out-Null
+          New-TestFile "$L\old-updater\installer.exe" 9
+          New-TestFile "$L\new-updater\installer.exe" 2
+          New-TestFile "$L\waiting-updater\installer.exe" 9
+          New-TestFile "$L\waiting-updater\pending\update-info.json" 9
+          New-Item -ItemType Directory "$L\PowerToys" -Force | Out-Null
+          Copy-Item "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" "$L\PowerToys\PowerToys.exe"   # version 10.0.x
+          New-TestFile "$L\Microsoft\PowerToys\Updates\powertoysusersetup-0.102.3290.0-x64.exe" 9
+          New-TestFile "$L\Microsoft\PowerToys\Updates\powertoysusersetup-99.0.0-x64.exe" 9
+          Clear-AppFolder "$L\cache" 'cache' @('no-such-app')
+          Clear-AppFolder "$L\log" 'log' @('no-such-app') -OlderThanDays 7
+          Clear-AppFolder "$L\busy" 'busy' @('powershell')
+          Clear-AppFolder "$L\link" 'link' @('no-such-app')
+          Clear-AppFolder "$L\missing" 'missing' @('no-such-app')
+          Remove-OldInstallers
+          foreach ($gone in 'cache\sub\a.ipch', 'log\old.log', 'old-updater\installer.exe', 'Microsoft\PowerToys\Updates\powertoysusersetup-0.102.3290.0-x64.exe') {
+            if (Test-Path "$L\$gone") { throw "not removed: $gone" }
+          }
+          foreach ($kept in 'log\new.log', 'busy\a.txt', 'elsewhere\keep.txt', 'new-updater\installer.exe', 'waiting-updater\installer.exe', 'Microsoft\PowerToys\Updates\powertoysusersetup-99.0.0-x64.exe') {
+            if (-not (Test-Path "$L\$kept")) { throw "wrongly removed: $kept" }
+          }
+          $env:LOCALAPPDATA = $real
+
       - name: Pictures of every page
         continue-on-error: true
         shell: powershell
