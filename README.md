@@ -20,6 +20,7 @@ A small, quiet helper for Windows laptops and PCs. <i>Etsik is "Kiste" (German f
 | **Fokusmodus** | Ein grosser Knopf: Ton aus und an, mit einem Klick oder mit **Strg+Alt+M** von überall. |
 | **PC-Check** | Zeigt nur, was zu tun ist (C: aufräumen, App-Updates, Virenschutz, Autostart, Windows Update), und **«Alles erledigen»** macht es der Reihe nach. |
 | **C: aufräumen** | Temp-Dateien, Caches (Windows, Browser, Apps), alte Update-Installer, Papierkorb, Windows-Datenträgerbereinigung, WinSxS. Automatisch, der Fortschritt läuft am Knopf mit. Persönliche Dateien und Downloads bleiben unberührt. |
+| **Platzfresser** | Was sonst noch viel Platz braucht: Treiber-Dateien aller Hersteller, Installer, grosse eigene Dateien, Sicherungen, Reste gelöschter Browser. Zeigt nur an; weg kommt es einzeln und zuerst in den Papierkorb. Erscheint nach dem Aufräumen oder mit **P**. |
 | **App-Updates** | Alle Programme über winget aktualisieren. Optional still, ohne Admin-Abfrage pro App. |
 | **WLAN-Regeln** | Pro WLAN: Ton stumm, Lautstärke 25 %, Energiesparmodus, Bluetooth aus oder an. Wird beim Trennen rückgängig gemacht. Statt eines WLANs geht auch «Meine Zeiten». |
 | **Zeiten** | Stundenplan oder Arbeitszeiten: Woche zum Ziehen (Tage als Spalten), Zeiten eintippen oder Kalender verbinden (Google, Apple, Outlook, per Abo-Link, ohne Konto). Gilt automatisch auch für [Xifez](https://github.com/loaxleo/Xifez). |
@@ -56,6 +57,7 @@ Ist eine neue Version da, steht oben rechts «… installieren». Ein Klick gen�
 | **3** | C: aufräumen |
 | **4** | Mehr |
 | **B** / **A** | Akku / Autostart |
+| **P** | Platzfresser |
 | **T** / **F** | Weiss ↔ Graphit / nächste Farbe |
 | **Esc** | Zurück / Schliessen |
 
@@ -74,6 +76,7 @@ Ist eine neue Version da, steht oben rechts «… installieren». Ein Klick gen�
 | **Focus mode** | One big button: sound off and on, with a click or **Ctrl+Alt+M** from anywhere. |
 | **PC check** | Shows only what needs doing (clean up C:, app updates, antivirus, startup apps, Windows Update), and **"Do it all"** does it one after another. |
 | **Clean up C:** | Temp files, caches (Windows, browsers, apps), old update installers, recycle bin, Windows Disk Cleanup, WinSxS. Automatic, progress shows on the knob. Personal files and Downloads are never touched. |
+| **Space hogs** | What else takes a lot of room: driver files of any maker, installers, big files of your own, backups, leftovers of removed browsers. Only shows; things go one by one, into the recycle bin first. Appears after a cleanup or with **P**. |
 | **App updates** | Update all programs via winget. Optionally silent, without an admin prompt per app. |
 | **Wi-Fi rules** | Per network: mute, volume 25 %, battery saver, Bluetooth off or on. Undone when you leave. Instead of a network, "My times" works too. |
 | **Times** | Timetable or working hours: a week to drag, or connect a calendar (Google, Apple, Outlook via subscription link, no account). Shared automatically with [Xifez](https://github.com/loaxleo/Xifez). |
@@ -109,6 +112,7 @@ When a new version is out, "Install …" appears at the top right. One click; se
 | **3** | Clean up C: |
 | **4** | More |
 | **B** / **A** | Battery / startup apps |
+| **P** | Space hogs |
 | **T** / **F** | White ↔ graphite / next colour |
 | **Esc** | Back / close |
 

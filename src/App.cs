@@ -21,8 +21,8 @@ using LoaleoZeiten;
 
 [assembly: System.Reflection.AssemblyTitle("Etsik")]
 [assembly: System.Reflection.AssemblyProduct("Etsik")]
-[assembly: System.Reflection.AssemblyVersion("7.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.5.0.0")]
 
 namespace Loaleo
 {
@@ -31,7 +31,7 @@ namespace Loaleo
     // ==========================================================================
     static class App
     {
-        public const string Version = "7.4.0";
+        public const string Version = "7.5.0";
         public const string Repo = "loaxleo/Etsik";   // renamed from loaleo_pc_tool (GitHub redirects the old name)
         public const string Name = "Etsik";
         public const string CleanupTask = "Etsik - Cleanup";
@@ -1173,6 +1173,333 @@ namespace Loaleo
                 ReleaseCapture();
                 SendMessage(f.Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // WM_NCLBUTTONDOWN, HTCAPTION
             };
+        }
+    }
+
+    // ==========================================================================
+    // Space hogs: what takes a lot of room and is not cleaned up automatically.
+    // Only shows; things go to the recycle bin one by one, never straight away.
+    // ==========================================================================
+    class Hog
+    {
+        public string Name = "", Kind = "", Place = "";   // Kind: driver, installer, file, cloud, backup, phone, rest, folder
+        public string[] Paths = new string[0];
+        public long Size;
+        public string Process;                            // must not run while its data is thrown away
+        public bool CanBin { get { return Kind != "folder"; } }   // not recognised: only look inside
+    }
+
+    static class Hogs
+    {
+        const long MB = 1048576;
+        static readonly string Profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        static readonly string Roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        static string SysRoot { get { return Path.GetPathRoot(Environment.SystemDirectory); } }
+
+        // cloud only (OneDrive and others): takes no room here
+        const int CloudOnly = 0x400000 | 0x40000 | 0x1000;
+        static readonly List<string> Cloud = CloudDirs();
+        static List<string> CloudDirs()
+        {
+            var l = new List<string>();
+            foreach (string v in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
+            {
+                string p = Environment.GetEnvironmentVariable(v);
+                if (!string.IsNullOrEmpty(p)) l.Add(p.TrimEnd('\\'));
+            }
+            return l;
+        }
+        static bool InCloud(string path)
+        {
+            foreach (string c in Cloud) if (Under(path + "\\", c)) return true;
+            return false;
+        }
+
+        // links are not followed; OneDrive marks its folders the same way, but they are real
+        static bool Skip(DirectoryInfo d) { return (d.Attributes & FileAttributes.ReparsePoint) != 0 && !InCloud(d.FullName); }
+        static bool Online(FileSystemInfo f) { return ((int)f.Attributes & CloudOnly) != 0; }
+
+        class Sum { public long Size; public int Inf, Setup; }
+
+        // walks a folder without following links; what cannot be read is left out
+        static void Walk(string dir, Func<bool> stop, Func<DirectoryInfo, bool> into, Action<FileInfo> file)
+        {
+            var todo = new Stack<string>();
+            todo.Push(dir);
+            while (todo.Count > 0 && !stop())
+            {
+                try
+                {
+                    foreach (FileSystemInfo f in new DirectoryInfo(todo.Pop()).EnumerateFileSystemInfos())
+                    {
+                        try
+                        {
+                            var d = f as DirectoryInfo;
+                            if (d == null) { if (!Online(f)) file((FileInfo)f); }
+                            else if (!Skip(d) && (into == null || into(d))) todo.Push(d.FullName);
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        static Sum Measure(string dir, Func<bool> stop)
+        {
+            var s = new Sum();
+            Walk(dir, stop, null, delegate(FileInfo f)
+            {
+                s.Size += f.Length;
+                string x = f.Extension.ToLowerInvariant();
+                if (x == ".inf") s.Inf++;
+                else if (x == ".exe" || x == ".msi" || x == ".cab") s.Setup++;
+            });
+            return s;
+        }
+
+        // where PC and graphics card makers unpack their driver downloads
+        static readonly Regex Maker = new Regex("^(swsetup|esupport|amd|ati|nvidia|intel|realtek|dell|hp|lenovo|asus|acer|msi|gigabyte|samsung|toshiba|fujitsu|medion|huawei|lg)$", RegexOptions.IgnoreCase);
+        static readonly Regex DriverWord = new Regex("driver|treiber|chipset", RegexOptions.IgnoreCase);
+
+        static bool IsDriver(string name, Sum s)
+        {
+            if (DriverWord.IsMatch(name)) return s.Inf > 0 || s.Setup > 0;
+            return s.Inf > 0 && (Maker.IsMatch(name) || s.Inf >= 10);
+        }
+
+        static readonly HashSet<string> NotOurs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Windows", "Windows.old", "Program Files", "Program Files (x86)", "Program Files (Arm)", "ProgramData", "Users", "Recovery",
+            "System Volume Information", "PerfLogs", "Config.Msi", "MSOCache", "Documents and Settings", "inetpub", "OEM", "System Repair", "WindowsApps", "Boot", "EFI"
+        };
+
+        public static string Downloads()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"))
+                {
+                    string v = k == null ? null : k.GetValue("{374DE290-123F-4565-9164-39C4925E467B}") as string;
+                    if (!string.IsNullOrEmpty(v)) return Environment.ExpandEnvironmentVariables(v).TrimEnd('\\');
+                }
+            }
+            catch { }
+            return Path.Combine(Profile, "Downloads");
+        }
+
+        static bool Under(string path, string dir)
+        {
+            return !string.IsNullOrEmpty(dir) && path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string Short(string path)
+        {
+            return Under(path, Profile) ? path.Substring(Profile.Length).TrimStart('\\') : path;
+        }
+
+        public static List<Hog> Scan(Func<bool> stop)
+        {
+            var list = new List<Hog>();
+            string root = SysRoot, downloads = Downloads();
+
+            // folders right on C: - drivers of any maker, and big ones nobody knows
+            try
+            {
+                foreach (DirectoryInfo d in new DirectoryInfo(root).EnumerateDirectories())
+                {
+                    if (stop()) return list;
+                    try
+                    {
+                        if (d.Name.StartsWith("$") || NotOurs.Contains(d.Name) || (d.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                        AddFolder(list, d, stop, true);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex) { App.Log("hogs-root", ex); }
+
+            // driver folders unpacked in Downloads
+            var inDrivers = new List<string>();
+            try
+            {
+                foreach (DirectoryInfo d in new DirectoryInfo(downloads).EnumerateDirectories())
+                    if (!Skip(d) && !stop() && AddFolder(list, d, stop, false)) inDrivers.Add(d.FullName);
+            }
+            catch { }
+
+            // big files of your own and installers
+            Action<FileInfo> look = delegate(FileInfo f)
+            {
+                if (f.Length < 50 * MB) return;
+                bool setup = Under(f.FullName, downloads) && Regex.IsMatch(f.Extension, "^\\.(exe|msi|msix|msixbundle|appx|appxbundle)$", RegexOptions.IgnoreCase);
+                if (!setup && f.Length < 200 * MB) return;
+                var h = new Hog { Name = f.Name, Kind = setup ? "installer" : "file", Size = f.Length, Paths = new[] { f.FullName }, Place = Short(f.DirectoryName) };
+                if (InCloud(f.FullName)) h.Kind = "cloud";
+                list.Add(h);
+            };
+            Func<DirectoryInfo, bool> into = delegate(DirectoryInfo d)
+            {
+                if (d.Name.StartsWith(".") || inDrivers.Contains(d.FullName)) return false;
+                return !string.Equals(d.FullName, Path.Combine(Profile, "AppData"), StringComparison.OrdinalIgnoreCase);
+            };
+            Walk(Profile, stop, into, look);
+            if (!Under(downloads, Profile) && Under(downloads, root)) Walk(downloads, stop, into, look);
+
+            // backups that pile up
+            try
+            {
+                foreach (DirectoryInfo v in new DirectoryInfo(Path.Combine(Local, "Microsoft\\OneNote")).EnumerateDirectories())
+                    foreach (string n in new[] { "Backup", "Sicherung" })
+                        AddKnown(list, "OneNote", "backup", null, 200 * MB, stop, Path.Combine(v.FullName, n));
+            }
+            catch { }
+            AddKnown(list, "iPhone, iPad", "phone", null, 200 * MB, stop,
+                Path.Combine(Roaming, "Apple Computer\\MobileSync\\Backup"), Path.Combine(Profile, "Apple\\MobileSync\\Backup"));
+
+            // browsers that are gone, but whose data stayed
+            string installed = Installed();
+            if (installed != null)
+            {
+                Rest(list, installed, stop, "Vivaldi", "Vivaldi", "vivaldi", "Vivaldi");
+                Rest(list, installed, stop, "Zen", "Zen Browser", "zen", "zen");
+                Rest(list, installed, stop, "Chrome", "Google Chrome", "chrome", "Google\\Chrome");
+                Rest(list, installed, stop, "Brave", "Brave", "brave", "BraveSoftware\\Brave-Browser");
+                Rest(list, installed, stop, "Firefox", "Firefox", "firefox", "Mozilla\\Firefox");
+                Rest(list, installed, stop, "Opera", "Opera", "opera", "Opera Software");
+            }
+
+            list.Sort(delegate(Hog a, Hog b) { return b.Size.CompareTo(a.Size); });
+            return list;
+        }
+
+        static bool AddFolder(List<Hog> list, DirectoryInfo d, Func<bool> stop, bool unknownToo)
+        {
+            Sum s = Measure(d.FullName, stop);
+            bool driver = IsDriver(d.Name, s);
+            if (driver && s.Size >= 100 * MB)
+                list.Add(new Hog { Name = d.Name, Kind = "driver", Size = s.Size, Paths = new[] { d.FullName }, Place = Short(d.FullName) });
+            else if (!driver && unknownToo && s.Size >= 1024 * MB)
+                list.Add(new Hog { Name = d.Name, Kind = "folder", Size = s.Size, Paths = new[] { d.FullName }, Place = d.FullName });
+            return driver;
+        }
+
+        static void AddKnown(List<Hog> list, string name, string kind, string process, long min, Func<bool> stop, params string[] dirs)
+        {
+            var there = new List<string>();
+            long size = 0;
+            foreach (string d in dirs)
+            {
+                if (!Directory.Exists(d) || (File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+                there.Add(d);
+                size += Measure(d, stop).Size;
+            }
+            if (there.Count > 0 && size >= min)
+                list.Add(new Hog { Name = name, Kind = kind, Process = process, Size = size, Paths = there.ToArray(), Place = Short(there[0]) });
+        }
+
+        static void Rest(List<Hog> list, string installed, Func<bool> stop, string name, string display, string exe, string dir)
+        {
+            try
+            {
+                if (installed.IndexOf("\n" + display, StringComparison.OrdinalIgnoreCase) >= 0 || installed.IndexOf("\nMozilla " + display, StringComparison.OrdinalIgnoreCase) >= 0) return;
+                if (installed.IndexOf("\n" + exe + ".exe", StringComparison.OrdinalIgnoreCase) >= 0) return;
+                if (File.Exists(Path.Combine(Local, "Microsoft\\WindowsApps\\" + exe + ".exe"))) return;       // Store version
+                if (File.Exists(Path.Combine(Local, dir + "\\Application\\" + exe + ".exe"))) return;
+                if (Process.GetProcessesByName(exe).Length > 0) return;                                          // portable version
+                AddKnown(list, name, "rest", exe, 50 * MB, stop, Path.Combine(Local, dir), Path.Combine(Roaming, dir));
+            }
+            catch (Exception ex) { App.Log("hogs-rest", ex); }
+        }
+
+        // names of all installed programs and registered .exe files, one per line; null = could not be read
+        static string Installed()
+        {
+            var sb = new StringBuilder("\n");
+            try
+            {
+                foreach (RegistryHive hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+                    foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+                        using (RegistryKey b = RegistryKey.OpenBaseKey(hive, view))
+                        {
+                            using (RegistryKey k = b.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
+                                if (k != null)
+                                    foreach (string n in k.GetSubKeyNames())
+                                        using (RegistryKey s = k.OpenSubKey(n))
+                                            if (s != null) sb.Append(s.GetValue("DisplayName") as string).Append('\n');
+                            using (RegistryKey k = b.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths"))
+                                if (k != null) foreach (string n in k.GetSubKeyNames()) sb.Append(n).Append('\n');
+                        }
+            }
+            catch (Exception ex) { App.Log("hogs-installed", ex); return null; }
+            return sb.ToString();
+        }
+
+        // --- recycle bin -------------------------------------------------------------
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct Op64 { public IntPtr hwnd; public uint func; public string from, to; public ushort flags; public int aborted; public IntPtr map; public string title; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+        struct Op32 { public IntPtr hwnd; public uint func; public string from, to; public ushort flags; public int aborted; public IntPtr map; public string title; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")] static extern int FileOp64(ref Op64 op);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")] static extern int FileOp32(ref Op32 op);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetVolumeNameForVolumeMountPoint(string mount, StringBuilder name, int len);
+
+        // Windows deletes for good what does not fit into the bin - then rather nothing happens
+        static bool Fits(Hog h)
+        {
+            try
+            {
+                var name = new StringBuilder(60);
+                if (!GetVolumeNameForVolumeMountPoint(Path.GetPathRoot(h.Paths[0]), name, name.Capacity)) return true;
+                Match m = Regex.Match(name.ToString(), "\\{[^}]+\\}");
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + m.Value))
+                {
+                    if (k == null) return true;   // Windows asks itself (flag below)
+                    if (Convert.ToInt32(k.GetValue("NukeOnDelete", 0)) == 1) return false;
+                    long max = Convert.ToInt64(k.GetValue("MaxCapacity", 0));
+                    return max <= 0 || h.Size <= max * MB;
+                }
+            }
+            catch { return true; }
+        }
+
+        // null = in the bin, otherwise the key of the message
+        public static string ToBin(Hog h, IntPtr owner)
+        {
+            if (!h.CanBin) return "msg.failed";
+            if (h.Process != null && Process.GetProcessesByName(h.Process).Length > 0) return "hog.busy";
+            if (!Fits(h)) return "hog.toobig";
+            // undo = recycle bin; no question - except Windows would delete for good
+            const ushort flags = 0x40 | 0x10 | 0x4000;
+            string from = string.Join("\0", h.Paths) + "\0\0";
+            int code;
+            bool aborted;
+            if (IntPtr.Size == 8)
+            {
+                var op = new Op64 { hwnd = owner, func = 3, from = from, flags = flags };
+                code = FileOp64(ref op); aborted = op.aborted != 0;
+            }
+            else
+            {
+                var op = new Op32 { hwnd = owner, func = 3, from = from, flags = flags };
+                code = FileOp32(ref op); aborted = op.aborted != 0;
+            }
+            bool left = false;
+            foreach (string p in h.Paths) if (File.Exists(p) || Directory.Exists(p)) left = true;
+            if (!left) return null;
+            if (code != 0) App.Log("hogs-bin", new Exception("SHFileOperation " + code));
+            return aborted ? "" : "hog.busy";
+        }
+
+        public static void Open(Hog h)
+        {
+            try
+            {
+                string p = h.Paths[0];
+                Process.Start("explorer.exe", File.Exists(p) ? "/select,\"" + p + "\"" : "\"" + p + "\"");
+            }
+            catch (Exception ex) { App.Log("hogs-open", ex); }
         }
     }
 
@@ -2534,13 +2861,21 @@ namespace Loaleo
             ShowInTaskbar = false;
             Show();
             Application.DoEvents();
+            hogItems = new List<Hog>();   // examples, not from this PC
+            foreach (string s in new[] { "SWSetup|driver|3.4", "Ferienvideo.mp4|file|1.9", "Vivaldi|rest|1.3", "OneNote|backup|1.3", "Setup.exe|installer|0.4" })
+            {
+                string[] p = s.Split('|');
+                hogItems.Add(new Hog { Name = p[0], Kind = p[1], Size = (long)(double.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture) * 1073741824), Place = p[0], Paths = new[] { p[0] } });
+            }
+            hog = hogItems[2];
             foreach (string look in new[] { "salbei", "graphit", "weiss" })
             {
                 Theme.Use(look);
                 ApplyTheme();
-                foreach (string v in new[] { "main", "settings", "rules", "times", "type", "calendar", "auto" })
+                foreach (string v in new[] { "main", "settings", "rules", "times", "type", "calendar", "auto", "hogs", "hog", "nach-aufraeumen" })
                 {
-                    ShowView(v);
+                    hogsUntil = v == "nach-aufraeumen" ? DateTime.UtcNow.AddMinutes(1) : DateTime.MinValue;
+                    ShowView(v == "nach-aufraeumen" ? "main" : v);
                     Application.DoEvents();
                     using (var b = new Bitmap(Width, Height))
                     {
@@ -2803,6 +3138,8 @@ namespace Loaleo
                 case "winget": BuildWinget(); break;
                 case "battery": BuildBattery(); break;
                 case "startup": BuildStartup(); break;
+                case "hogs": BuildHogs(); break;
+                case "hog": BuildHog(); break;
                 case "job": BuildJob(); break;
                 default: BuildMain(); break;
             }
@@ -2867,10 +3204,11 @@ namespace Loaleo
             }
 
             // three quiet links at the bottom
-            string[] names = { L.T("link.check"), L.T("link.cleanup"), L.T("link.more") };
+            bool hogs = DateTime.UtcNow < hogsUntil && runQueue.Count == 0;   // just cleaned up: what else takes room?
+            string[] names = { L.T("link.check"), L.T(hogs ? "link.hogs" : "link.cleanup"), L.T("link.more") };
             EventHandler[] acts = {
                 delegate { StartCheck(); },
-                delegate { StartCleanup(); },
+                delegate { if (hogs) ShowHogs(); else StartCleanup(); },
                 delegate { ShowMessage(null); ShowView("settings"); } };
             // three equal columns across the window, like Xifez
             int col = (ClientSize.Width - Theme.S(30)) / 3, h = Theme.S(30), top = body.ClientSize.Height - h;
@@ -2883,6 +3221,7 @@ namespace Loaleo
                 l.TextFont = Theme.Bold;
                 l.Text = names[n];
                 l.Click += acts[n];
+                l.Accent = hogs && n == 1;
                 int mid = Theme.S(15) + col / 2 + n * col - Padding.Left;
                 l.SetBounds(mid - widths[n] / 2, top, widths[n], h);
                 l.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
@@ -3040,6 +3379,160 @@ namespace Loaleo
                 }
                 catch { }
             });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // --- space hogs -------------------------------------------------------------------
+        List<Hog> hogItems;              // null = still searching
+        Hog hog;
+        int hogPage, hogScan;
+        DateTime hogsUntil;              // after a cleanup the middle link leads here for a while
+        bool hogBusy;
+
+        int HogPages { get { return Math.Max(1, ((hogItems == null ? 0 : hogItems.Count) + StartupPerPage - 1) / StartupPerPage); } }
+        static string Gb(long size) { return L.F("hog.gb", Math.Max(0.1, size / 1073741824.0).ToString("0.0")); }
+
+        void ShowHogs()
+        {
+            if (job != null)
+            {
+                if (!job.Finished) return;
+                job = null; jobTimer.Stop(); doneTimer.Stop(); runQueue.Clear();   // the summary is over
+            }
+            ShowMessage(null);
+            hogItems = null;
+            hogPage = 0;
+            int id = ++hogScan;
+            ShowView("hogs");
+            var t = new Thread(delegate()
+            {
+                var found = new List<Hog>();
+                try { found = Hogs.Scan(delegate { return hogScan != id; }); }
+                catch (Exception ex) { App.Log("hogs", ex); }
+                try { BeginInvoke((MethodInvoker)delegate { if (hogScan == id) { hogItems = found; if (view == "hogs") Rebuild(); } }); }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Priority = ThreadPriority.BelowNormal;
+            t.Start();
+        }
+
+        void LeaveHogs()
+        {
+            hogScan++;   // stops a search that still runs
+            ShowMessage(null);
+            ShowView("main");
+        }
+
+        void BuildHogs()
+        {
+            AddCaption(L.T("caption.hogs"));
+            AddRow(L.T("back"), null, null, delegate { LeaveHogs(); });
+            if (hogItems == null || hogItems.Count == 0)
+            {
+                y = Theme.S(78);
+                var num = new Caption(false);
+                num.TextFont = Theme.Big;
+                num.Text = hogItems == null ? "" : "0";
+                Add(num, TextRenderer.MeasureText("0", Theme.Big).Height, 0);
+                var sub = new Caption(false);
+                sub.Muted = true;
+                sub.Text = L.T(hogItems == null ? "hog.searching" : "link.hogs");
+                Add(sub, Theme.S(20), 0);
+                return;
+            }
+            if (hogPage >= HogPages) hogPage = HogPages - 1;
+            y += Theme.S(4);
+            int first = hogPage * StartupPerPage;
+            for (int i = first; i < Math.Min(hogItems.Count, first + StartupPerPage); i++)
+            {
+                Hog h = hogItems[i];
+                AddRow(h.Name, L.T("hog.kind." + h.Kind), Gb(h.Size), delegate { OpenHog(h); });
+            }
+            if (HogPages > 1) AddRow(L.T("hog.more"), null, L.F("startup.page", hogPage + 1, HogPages), delegate { NextHogPage(1); });
+        }
+
+        void NextHogPage(int step)
+        {
+            hogPage = ((hogPage + step) % HogPages + HogPages) % HogPages;
+            Rebuild();
+        }
+
+        void OpenHog(Hog h)
+        {
+            if (hogBusy) return;
+            hog = h;
+            ShowMessage(null);
+            ShowView("hog");
+        }
+
+        void BuildHog()
+        {
+            AddCaption(L.T("caption.hogs"));
+            AddRow(L.T("back"), null, null, delegate { ShowMessage(null); ShowView("hogs"); });
+            y = Theme.S(46);
+            var num = new Caption(false);
+            num.TextFont = Theme.Big;
+            num.Text = Gb(hog.Size);
+            Add(num, TextRenderer.MeasureText("0", Theme.Big).Height, Theme.S(2));
+            var name = new Caption(false);
+            name.TextFont = Theme.Title;
+            name.Text = hog.Name;
+            Add(name, Theme.S(24), Theme.S(14));
+            AddHint(L.T("hog.text." + hog.Kind), Theme.S(8), Theme.Normal, false);
+            var place = new Caption(false);
+            place.Muted = true;
+            place.TextFont = Theme.Small;
+            place.Text = hog.Place;
+            Add(place, Theme.S(20), 0);
+
+            // two equal halves at the bottom; what is not recognised can only be opened
+            int w = body.ClientSize.Width, h = Theme.S(40), gap = Theme.S(10), top = body.ClientSize.Height - h;
+            int half = hog.CanBin ? (w - gap) / 2 : w;
+            Hog it = hog;
+            var open = new Pill();
+            open.Text = L.T("hog.open");
+            open.Click += delegate { Hogs.Open(it); };
+            open.SetBounds(0, top, half, h);
+            open.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            body.Controls.Add(open);
+            if (!hog.CanBin) return;
+            var bin = new Pill();
+            bin.Text = L.T("hog.bin");
+            bin.Primary = true;
+            bin.Enabled = !hogBusy;
+            bin.Click += delegate { BinHog(it); };
+            bin.SetBounds(half + gap, top, half, h);
+            bin.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            body.Controls.Add(bin);
+        }
+
+        void BinHog(Hog h)
+        {
+            if (hogBusy) return;
+            hogBusy = true;
+            Rebuild();
+            IntPtr owner = Handle;
+            var t = new Thread(delegate()
+            {
+                string result;
+                try { result = Hogs.ToBin(h, owner); }
+                catch (Exception ex) { App.Log("hogs-bin", ex); result = "msg.failed"; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        hogBusy = false;
+                        if (result == null && hogItems != null) hogItems.Remove(h);
+                        if (view == "hog" && result == null) ShowView("hogs");
+                        else if (view == "hog") Rebuild();
+                        ShowMessage(result == null ? L.T("hog.binned") : result == "" ? null : L.T(result));
+                    });
+                }
+                catch { }
+            });
+            t.SetApartmentState(ApartmentState.STA);   // the Windows shell needs it
             t.IsBackground = true;
             t.Start();
         }
@@ -3536,6 +4029,7 @@ namespace Loaleo
             {
                 // the summary stays a moment, then the button is back to normal
                 doneShown = true;
+                if (job.Kind == "cleanup" && job.R("cancelled") != "1") hogsUntil = DateTime.UtcNow.AddMinutes(10);
                 doneTimer.Interval = runQueue.Count > 0 ? 3000 : 7000;
                 doneTimer.Start();
             }
@@ -3988,6 +4482,7 @@ namespace Loaleo
                     else if (key == "f") { Theme.NextColor(); ApplyTheme(); Rebuild(); }
                     else if (key == "b" && Battery.Present) ShowBattery();
                     else if (key == "a") ShowStartup();
+                    else if (key == "p") ShowHogs();
                     else if (key == "0" || key == "esc") Close();
                     else handled = false;
                     break;
@@ -4008,6 +4503,21 @@ namespace Loaleo
                     break;
                 case "job":
                     if (key == "0" || key == "esc") { if (job != null && job.Finished) FinishJob(); else ShowView("main"); }
+                    else handled = false;
+                    break;
+                case "hogs":
+                    if (key.Length == 1 && key[0] >= '1' && key[0] <= '4')
+                    {
+                        int hi = hogPage * StartupPerPage + key[0] - '1';
+                        if (hogItems != null && hi < hogItems.Count) OpenHog(hogItems[hi]);
+                    }
+                    else if (key == "right") NextHogPage(1);
+                    else if (key == "left") NextHogPage(-1);
+                    else if (key == "0" || key == "esc") LeaveHogs();
+                    else handled = false;
+                    break;
+                case "hog":
+                    if (key == "0" || key == "esc") { ShowMessage(null); ShowView("hogs"); }
                     else handled = false;
                     break;
                 case "battery":
@@ -4128,6 +4638,20 @@ namespace Loaleo
                     return 0;
                 }
                 catch (Exception ex) { App.Log("fokus", ex); return 1; }
+            }
+
+            // --platzfresser <file> [name]: writes what the search finds; on GitHub also throws one of them away (automatic test)
+            if (mode == "--platzfresser" && args.Length > 1)
+            {
+                var lines = new List<string>();
+                foreach (Hog h in Hogs.Scan(delegate { return false; }))
+                {
+                    string binned = "";
+                    if (args.Length > 2 && h.Name == args[2] && Environment.GetEnvironmentVariable("LOALEO_CI") == "1") binned = Hogs.ToBin(h, IntPtr.Zero) ?? "binned";
+                    lines.Add(h.Kind + "|" + h.Name + "|" + h.Size / 1048576 + "|" + h.Place + "|" + binned);
+                }
+                File.WriteAllLines(args[1], lines.ToArray());
+                return 0;
             }
 
             // --bilder <folder>: a picture of every page in three looks (automatic test on GitHub)

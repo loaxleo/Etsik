@@ -165,6 +165,47 @@ jobs:
           }
           $env:LOCALAPPDATA = $real
 
+      - name: Space hogs (drivers, own files, leftovers, recycle bin)
+        shell: powershell
+        env:
+          LOALEO_CI: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Etsik\etsik.exe'
+          function New-Big([string]$Path, [int]$MB) {
+            New-Item -ItemType Directory (Split-Path $Path) -Force | Out-Null
+            fsutil file createnew $Path ([int64]$MB * 1MB) | Out-Null
+          }
+          New-Big 'C:\SWSetup\SP100\data.bin' 120;      'x' | Set-Content 'C:\SWSetup\SP100\wifi.inf'
+          New-Big 'C:\Treiber\grafik\setup.exe' 130
+          New-Big 'C:\HP\fotos.bin' 1100                                                        # maker's name, but no driver in it
+          New-Big "$env:USERPROFILE\Documents\film.mp4" 210
+          New-Big "$env:USERPROFILE\Downloads\programm.exe" 60
+          New-Big "$env:LOCALAPPDATA\Vivaldi\User Data\Default\Cache.bin" 60
+          New-Big "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Cache.bin" 60                # Chrome is installed: no leftover
+          $out = Join-Path $env:RUNNER_TEMP 'hogs.txt'
+          function Find-Hogs([string]$Bin) {
+            $a = @('--platzfresser', "`"$out`""); if ($Bin) { $a += $Bin }
+            $p = Start-Process $exe -ArgumentList $a -PassThru
+            if (-not $p.WaitForExit(420000)) { $p.Kill(); throw 'search does not end' }
+            Get-Content $out
+          }
+          $r = @(Find-Hogs '')
+          $r | Write-Host
+          foreach ($want in 'driver|SWSetup|', 'driver|Treiber|', 'folder|HP|', 'file|film.mp4|', 'installer|programm.exe|', 'rest|Vivaldi|') {
+            if (-not ($r | Where-Object { $_.StartsWith($want) })) { throw "not found: $want" }
+          }
+          if ($r | Where-Object { $_ -match '^rest\|Chrome' }) { throw 'installed Chrome taken for a leftover' }
+          if ($r | Where-Object { $_ -match '^\w+\|(Windows|Users|Program Files|ProgramData)\|' }) { throw 'Windows folder listed' }
+          $r = @(Find-Hogs 'SWSetup')
+          if (-not ($r | Where-Object { $_ -match '^driver\|SWSetup\|.*\|binned$' })) { $r | Write-Host; throw 'not moved to the recycle bin' }
+          if (Test-Path 'C:\SWSetup') { throw 'folder still there' }
+          $bin = (New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object { $_.Name }
+          if ($bin -notcontains 'SWSetup') { throw "not in the recycle bin: $bin" }
+          $null = Find-Hogs 'HP'
+          if (-not (Test-Path 'C:\HP')) { throw 'unknown folder was thrown away' }
+          if (-not (Test-Path "$env:USERPROFILE\Documents\film.mp4")) { throw 'own file is gone' }
+
       - name: Pictures of every page
         continue-on-error: true
         shell: powershell
